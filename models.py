@@ -796,6 +796,21 @@ class CompletedAction(db.Model):
 # RITUALOS FITNESS / WEARABLE DATA
 # ==========================================
 
+class FitnessOAuthConnection(db.Model):
+    """Per-user OAuth credentials; tokens are encrypted by the application before storage."""
+    __tablename__ = 'fitness_oauth_connections'
+    __table_args__ = (db.UniqueConstraint('user_id', 'provider', name='uq_fitness_oauth_user_provider'),)
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    provider = db.Column(db.String(40), nullable=False, index=True)
+    access_token_encrypted = db.Column(db.Text, nullable=False)
+    refresh_token_encrypted = db.Column(db.Text, nullable=False)
+    granted_scopes = db.Column(db.String(255), nullable=False, default='')
+    expires_at = db.Column(db.DateTime)
+    connected_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    last_sync_at = db.Column(db.DateTime)
+
+
 class FitnessDevice(db.Model):
     """Paired companion device. Provider OAuth credentials are never stored here."""
     __tablename__ = 'fitness_devices'

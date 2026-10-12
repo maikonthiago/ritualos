@@ -1,7 +1,9 @@
 import os
 import sys
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from unittest.mock import Mock, patch
+from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 os.environ.setdefault('FLASK_ENV', 'testing')
@@ -10,7 +12,7 @@ os.environ.setdefault('TRAINING_AGENT_URL', 'https://example.invalid/api/generat
 
 from app import app, db  # noqa: E402
 from fitness_service import FitnessService  # noqa: E402
-from models import DailyLog, FitnessActivity, FitnessDevice, FitnessTrainingPlan, User  # noqa: E402
+from models import DailyLog, FitnessActivity, FitnessDevice, FitnessOAuthConnection, FitnessTrainingPlan, User  # noqa: E402
 
 
 class FitnessModuleTests(unittest.TestCase):
@@ -82,6 +84,136 @@ class FitnessModuleTests(unittest.TestCase):
         self.assertEqual(data['ritual_context']['mood'], 'hard')
         plan = FitnessService.generate_plan(self.user.id, 'Condicionamento geral', force=True)
         self.assertEqual(plan['days'][0]['duration_minutes'], 25)
+
+    def test_strava_is_display_only_excluded_from_metrics_and_training_context(self):
+        row = FitnessActivity(
+            user_id=self.user.id, activity_date=date.today(), source='strava', external_id='hashed-strava-id',
+            activity_type='run', duration_minutes=60, distance_km=12, avg_hr=155,
+            recovery_score=99, sleep_hours=10, rpe=10,
+            raw_data={'view_url': 'https://www.strava.com/activities/12345'}, created_at=datetime.utcnow(),
+        )
+        db.session.add(row)
+        db.session.commit()
+        dashboard = FitnessService.dashboard_data(self.user.id)
+        self.assertEqual(dashboard['summary']['sessions_7d'], 0)
+        self.assertEqual(dashboard['summary']['distance_km_7d'], 0)
+        self.assertIsNone(dashboard['metrics']['recovery_score'])
+        self.assertEqual(dashboard['strava_activities'], [])
+        context = FitnessService.context(self.user.id)
+        self.assertEqual(context['activities_28d'], [])
+
+    def test_strava_live_sync_returns_no_store_data_without_persisting_activities(self):
+        from fitness_routes import _encrypt_token
+        connection = FitnessOAuthConnection(
+            user_id=self.user.id, provider='strava',
+            access_token_encrypted=_encrypt_token('access-token'),
+            refresh_token_encrypted=_encrypt_token('refresh-token'),
+            expires_at=datetime.utcnow() + timedelta(hours=2), granted_scopes='activity:read',
+        )
+        db.session.add(connection)
+        db.session.commit()
+        response = Mock()
+        response.raise_for_status = Mock()
+        response.json.return_value = [{
+            'id': 12345,
+            'start_date_local': f'{date.today().isoformat()}T08:00:00Z',
+            'sport_type': 'Run', 'moving_time': 1800, 'distance': 5000,
+            'average_heartrate': 145, 'max_heartrate': 162,
+        }]
+        with patch.dict(os.environ, {'STRAVA_CLIENT_ID': 'test-id', 'STRAVA_CLIENT_SECRET': 'test-secret'}), \
+             patch('fitness_routes.requests.get', return_value=response):
+            synced = self.client.post('/api/fitness/strava/sync', json={})
+        self.assertEqual(synced.status_code, 200)
+        self.assertEqual(synced.headers.get('Cache-Control'), 'no-store, no-cache, max-age=0')
+        self.assertEqual(synced.json['count'], 1)
+        self.assertEqual(synced.json['activities'][0]['distance_km'], 5.0)
+        self.assertEqual(synced.json['activities'][0]['view_url'], 'https://www.strava.com/activities/12345')
+        self.assertEqual(FitnessActivity.query.filter_by(source='strava').count(), 0)
+        dashboard = self.client.get('/api/fitness/dashboard').json
+        self.assertEqual(dashboard['summary']['sessions_7d'], 0)
+        self.assertEqual(dashboard['strava_activities'], [])
+
+    def test_strava_cache_expires_after_seven_days_and_manual_import_is_blocked(self):
+        expired = FitnessActivity(
+            user_id=self.user.id, activity_date=date.today() - timedelta(days=8), source='strava',
+            external_id='expired-strava-id', activity_type='run', created_at=datetime.utcnow() - timedelta(days=8),
+        )
+        db.session.add(expired)
+        db.session.commit()
+        self.assertEqual(FitnessService.purge_expired_strava_data(), 1)
+        self.assertEqual(FitnessActivity.query.filter_by(source='strava').count(), 0)
+        response = self.client.post('/api/fitness/import', json={
+            'source': 'strava', 'activities': [{'date': date.today().isoformat(), 'activity_type': 'run'}],
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(FitnessActivity.query.count(), 0)
+
+    def test_strava_oauth_callback_binds_user_and_encrypts_tokens(self):
+        credentials = {
+            'STRAVA_CLIENT_ID': 'test-client-id',
+            'STRAVA_CLIENT_SECRET': 'test-client-secret',
+            'STRAVA_REDIRECT_URI': 'https://ritualos.com.br/api/fitness/strava/callback',
+        }
+        with patch.dict(os.environ, credentials):
+            start = self.client.get('/api/fitness/strava/connect?private=1')
+            self.assertEqual(start.status_code, 302)
+            query = parse_qs(urlparse(start.location).query)
+            self.assertEqual(query['scope'], ['activity:read_all'])
+            self.assertEqual(query['redirect_uri'], [credentials['STRAVA_REDIRECT_URI']])
+            state = query['state'][0]
+            response = Mock()
+            response.raise_for_status = Mock()
+            response.json.return_value = {
+                'access_token': 'access-token-never-store-plain',
+                'refresh_token': 'refresh-token-never-store-plain',
+                'expires_at': int((datetime.utcnow() + timedelta(hours=5)).timestamp()),
+                'scope': 'activity:read_all',
+            }
+            with patch('fitness_routes.requests.post', return_value=response):
+                callback = self.client.get('/api/fitness/strava/callback', query_string={'code': 'one-use-code', 'state': state})
+            self.assertEqual(callback.status_code, 302)
+            connection = FitnessOAuthConnection.query.filter_by(user_id=self.user.id, provider='strava').one()
+            self.assertNotIn('access-token-never-store-plain', connection.access_token_encrypted)
+            self.assertNotIn('refresh-token-never-store-plain', connection.refresh_token_encrypted)
+            self.assertEqual(connection.granted_scopes, 'activity:read_all')
+
+    def test_strava_disconnect_revokes_and_deletes_the_user_cache(self):
+        from fitness_routes import _encrypt_token
+        connection = FitnessOAuthConnection(
+            user_id=self.user.id, provider='strava',
+            access_token_encrypted=_encrypt_token('access-token'),
+            refresh_token_encrypted=_encrypt_token('refresh-token'),
+            expires_at=datetime.utcnow() + timedelta(hours=2), granted_scopes='activity:read',
+        )
+        row = FitnessActivity(
+            user_id=self.user.id, activity_date=date.today(), source='strava',
+            external_id='strava-activity-hash', activity_type='run', created_at=datetime.utcnow(),
+        )
+        db.session.add_all([connection, row])
+        db.session.commit()
+        remote = Mock(ok=True)
+        with patch.dict(os.environ, {'STRAVA_CLIENT_ID': 'test-id', 'STRAVA_CLIENT_SECRET': 'test-secret'}), \
+             patch('fitness_routes.requests.post', return_value=remote), \
+             patch('fitness_routes._strava_access_token', return_value='access-token'):
+            response = self.client.post('/api/fitness/strava/disconnect', json={})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json['remote_revoked'])
+        self.assertIsNone(FitnessOAuthConnection.query.filter_by(user_id=self.user.id, provider='strava').first())
+        self.assertEqual(FitnessActivity.query.filter_by(user_id=self.user.id, source='strava').count(), 0)
+
+    def test_integrations_guide_is_admin_only_and_downloadable(self):
+        denied = self.client.get('/admin/integrations')
+        self.assertEqual(denied.status_code, 302)
+        self.user.is_admin = True
+        db.session.commit()
+        page = self.client.get('/admin/integrations')
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'Garmin', page.data)
+        self.assertIn(b'COROS', page.data)
+        guide = self.client.get('/admin/integrations/guide')
+        self.assertEqual(guide.status_code, 200)
+        self.assertIn(b'Strava', guide.data)
+        guide.close()
 
     def test_pairing_and_watch_sync_store_hashed_credentials(self):
         response = self.client.post('/api/fitness/pairing', json={})

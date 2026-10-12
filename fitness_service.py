@@ -28,7 +28,7 @@ class FitnessService:
 
     @staticmethod
     def activity_payload(activity: FitnessActivity) -> dict[str, Any]:
-        return {
+        payload = {
             "id": activity.id,
             "date": activity.activity_date.isoformat(),
             "activity_type": activity.activity_type,
@@ -40,12 +40,27 @@ class FitnessService:
             "source": activity.source,
             "device_name": activity.device_name,
         }
+        return payload
+
+    @staticmethod
+    def purge_expired_strava_data() -> int:
+        """Purge legacy Strava rows beyond the policy limit; live sync stores none."""
+        cutoff = datetime.utcnow() - timedelta(days=7)
+        deleted = FitnessActivity.query.filter(
+            FitnessActivity.source == "strava",
+            FitnessActivity.created_at < cutoff,
+        ).delete(synchronize_session=False)
+        if deleted:
+            db.session.commit()
+        return deleted
 
     @classmethod
     def dashboard_data(cls, user_id: int) -> dict[str, Any]:
+        cls.purge_expired_strava_data()
         today = date.today()
         activities = FitnessActivity.query.filter(
             FitnessActivity.user_id == user_id,
+            FitnessActivity.source != "strava",
             FitnessActivity.activity_date >= today - timedelta(days=27),
             FitnessActivity.activity_date <= today,
         ).order_by(FitnessActivity.activity_date.desc(), FitnessActivity.id.desc()).all()
@@ -54,7 +69,10 @@ class FitnessService:
         prior_7 = [a for a in activities if today - timedelta(days=13) <= a.activity_date < today - timedelta(days=6)]
         load_7 = sum((a.rpe or 5) * (a.duration_minutes or 0) for a in activities if a.activity_date >= today - timedelta(days=6))
         load_prior = sum((a.rpe or 5) * (a.duration_minutes or 0) for a in activities if today - timedelta(days=13) <= a.activity_date < today - timedelta(days=6))
-        latest = FitnessActivity.query.filter_by(user_id=user_id).order_by(FitnessActivity.activity_date.desc(), FitnessActivity.id.desc()).first()
+        latest = FitnessActivity.query.filter(
+            FitnessActivity.user_id == user_id,
+            FitnessActivity.source != "strava",
+        ).order_by(FitnessActivity.activity_date.desc(), FitnessActivity.id.desc()).first()
         metrics = latest.to_dict() if latest else {}
         daily_log = DailyLog.query.filter_by(user_id=user_id, date=today).first()
         ritual_context = {
@@ -81,6 +99,9 @@ class FitnessService:
                 "load_ratio": round(load_7 / load_prior, 2) if load_prior else None,
             },
             "recent_activities": recent[:12],
+            # Strava activity bodies are returned only by the explicit live sync
+            # endpoint and are never persisted in this dashboard response.
+            "strava_activities": [],
             "sources": sorted({a["source"] for a in recent}),
         }
 
@@ -111,6 +132,7 @@ class FitnessService:
         today = date.today()
         rows = FitnessActivity.query.filter(
             FitnessActivity.user_id == user_id,
+            FitnessActivity.source != "strava",
             FitnessActivity.activity_date >= today - timedelta(days=27),
             FitnessActivity.activity_date <= today,
         ).order_by(FitnessActivity.activity_date.desc()).limit(30).all()

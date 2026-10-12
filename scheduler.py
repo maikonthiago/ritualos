@@ -22,8 +22,18 @@ def init_scheduler(app):
     
     # 2. Salva Streak (20:00 Brasil = 23:00 UTC)
     scheduler.add_job(id='streak_saver', func=send_streak_saver, trigger='cron', hour=23, minute=0, replace_existing=True)
+
+    # 3. Safety cleanup for legacy Strava imports; live API sync is not persisted.
+    scheduler.add_job(id='strava_cache_cleanup', func=purge_expired_strava_data, trigger='cron', hour=3, minute=15, replace_existing=True)
     
-    print("Scheduler Inicializado: Jobs Morning Briefing & Streak Saver agendados.")
+    print("Scheduler Inicializado: Briefing, Streak Saver e limpeza de dados Strava legados agendados.")
+
+
+def purge_expired_strava_data():
+    """Purge legacy Strava activity rows without touching other wearable data."""
+    with scheduler.app.app_context():
+        from fitness_service import FitnessService
+        FitnessService.purge_expired_strava_data()
 
 def send_morning_briefing():
     """Envia email com os rituais do dia para todos os usuários ativos"""

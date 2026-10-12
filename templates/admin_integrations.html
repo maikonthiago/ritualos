@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Relógios e APIs — Admin RitualOS{% endblock %}
+{% block content %}
+{% set active_page = 'integrations' %}
+<div class="d-flex" id="wrapper">
+  {% include 'includes/admin_sidebar.html' %}
+  <div id="page-content-wrapper" class="w-100">
+    <nav class="navbar navbar-expand-lg navbar-light bg-white border-bottom py-3 px-4">
+      <div class="container-fluid">
+        <div class="d-flex align-items-center gap-3">
+          <button class="btn btn-primary d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar-wrapper" aria-controls="sidebar-wrapper"><i class="bi bi-list"></i></button>
+          <div><h4 class="mb-0 fw-bold">Relógios e APIs</h4><small class="text-muted">RitualOS · orientação para o administrador</small></div>
+        </div>
+        <span class="small text-muted">Administrador: {{ current_user.email }}</span>
+      </div>
+    </nav>
+
+    <main class="container-fluid px-4 py-4" style="max-width: 1180px">
+      <div class="alert alert-info border-0 shadow-sm">
+        <strong>Estado atual:</strong> o RitualOS já aceita importação/companion; a única conexão OAuth de fabricante preparada nesta versão é Strava, e ela fica desativada até você cadastrar as credenciais abaixo. Garmin, COROS, Zepp/Amazfit e Zeblaze dependem dos caminhos indicados em cada cartão.
+      </div>
+      <div class="alert alert-warning">
+        <strong>Regra essencial Strava:</strong> a política vigente proíbe usar dados da API em IA (inclusive inferência, contexto de modelo local, RAG ou planos) e em análises/combinação com outras fontes. Por isso o RitualOS mantém a lista Strava separada, só para exibição ao próprio usuário, excluída dos escores e do agente; as atividades são consultadas ao vivo e não ficam persistidas no banco. A exceção do Strava MCP é para uso pessoal do assinante, não para acesso comercial/terceiros pelo RitualOS. Consulte a política oficial antes de ativar.
+      </div>
+      <p class="text-end mb-3"><a class="btn btn-outline-primary btn-sm" href="{{ url_for('admin_integrations_guide') }}"><i class="bi bi-download me-1"></i>Baixar guia detalhado e referências</a></p>
+
+      <section class="card border-0 shadow-sm mb-4">
+        <div class="card-body p-4">
+          <div class="d-flex flex-wrap justify-content-between gap-3 align-items-start">
+            <div><h5 class="fw-bold mb-1">Strava — OAuth web para atividades</h5><p class="text-muted mb-0">Conexão por consentimento do usuário; sincronização sob demanda, em lista isolada.</p></div>
+            {% if strava_configured %}<span class="badge text-bg-success">Credenciais detectadas</span>{% else %}<span class="badge text-bg-secondary">Aguardando Client ID e Secret</span>{% endif %}
+          </div>
+          <ol class="mt-3 mb-3">
+            <li>Entre na conta Strava que administrará o aplicativo e abra <a href="https://www.strava.com/settings/api" target="_blank" rel="noopener">Settings → My API Application</a>. A documentação informa que pode ser necessária uma assinatura Strava para criar o app.</li>
+            <li>Registre <strong>RitualOS</strong> e configure o domínio de callback como <code>ritualos.com.br</code>. O URI completo usado pelo RitualOS é <code>{{ strava_redirect_uri }}</code>.</li>
+            <li>Copie Client ID e Client Secret para as variáveis de ambiente do serviço RitualOS: <code>STRAVA_CLIENT_ID</code>, <code>STRAVA_CLIENT_SECRET</code> e <code>STRAVA_REDIRECT_URI</code>. Não cole o Secret em tickets, e-mail, chat, banco de configurações ou Git.</li>
+            <li>Reinicie somente <code>gunicorn_ritualos.service</code> após atualizar o ambiente. Nesta página, a etiqueta muda para “Credenciais detectadas”; então cada usuário poderá autorizar e sincronizar em <code>/fitness</code>.</li>
+            <li>O consentimento padrão solicita <code>activity:read</code>. O usuário pode optar por <code>activity:read_all</code>, um escopo mais amplo, para incluir atividades privadas/Only You (também pode abranger dados de privacy zones; o RitualOS não busca rotas/coordenadas). O app começa com capacidade limitada: verifique no painel Strava a capacidade de atletas e solicite o upgrade/revisão exigidos antes de liberar para todos.</li>
+          </ol>
+          <p class="small mb-0"><a href="https://developers.strava.com/docs/authentication/" target="_blank" rel="noopener">OAuth e escopos oficiais</a> · <a href="https://www.strava.com/legal/api_policy" target="_blank" rel="noopener">Política de API (inclui IA, cache e exclusão)</a> · <a href="https://developers.strava.com/guidelines/" target="_blank" rel="noopener">Diretrizes de marca</a></p>
+        </div>
+      </section>
+
+      <div class="row g-4">
+        <div class="col-lg-6">
+          <section class="card border-0 shadow-sm h-100"><div class="card-body p-4">
+            <div class="d-flex justify-content-between"><h5 class="fw-bold">COROS</h5><span class="badge text-bg-warning">Conector RitualOS pendente</span></div>
+            <p class="text-muted">O caminho mais simples é o COROS MCP oficial com OAuth/PKCE por usuário; não depende de uma chave administrativa compartilhada. A Partner API é outra rota, centralizada, e depende de candidatura/verificação.</p>
+            <ol><li>Implementar no backend discovery OAuth, registro dinâmico e PKCE S256 com o endpoint MCP oficial <code>https://mcp.coros.com/mcp</code>.</li><li>Usar callback HTTPS do RitualOS, guardar tokens cifrados por usuário e solicitar consentimento individual; não compartilhar uma conta/token administrativo.</li><li>Testar ferramentas autorizadas para atividade, sono e HRV; sincronizar por polling (MCP não publica webhooks). Respeitar limites, incluindo até 50 chamadas/dia de FIT.</li><li>Se precisar de operação multiusuário centralizada, webhooks, GPX/KML ou escala, preencher a <a href="https://support.coros.com/hc/en-us/articles/17085887816340-Submit-an-API-Application" target="_blank" rel="noopener">solicitação oficial da COROS</a> e aguardar credenciais.</li></ol>
+            <p class="small mb-0"><a href="https://mcp.coros.com/" target="_blank" rel="noopener">COROS MCP oficial</a> · <a href="https://mcp.coros.com/.well-known/oauth-authorization-server" target="_blank" rel="noopener">Metadata OAuth/PKCE</a></p>
+          </div></section>
+        </div>
+        <div class="col-lg-6">
+          <section class="card border-0 shadow-sm h-100"><div class="card-body p-4">
+            <div class="d-flex justify-content-between"><h5 class="fw-bold">Garmin</h5><span class="badge text-bg-warning">Aprovação externa necessária</span></div>
+            <p class="text-muted">A Garmin não oferece uma API cloud aberta/self-service. A integração de saúde/atividade vem pelo Connect Developer Program e depende de aprovação empresarial, documentação privada e eventual licença/entitlement.</p>
+            <ol><li>Definir o escopo: Health API (sono, FC e dados diários) e Activity API (treinos/FIT/GPX/TCX).</li><li>Enviar candidatura descrevendo empresa, RitualOS, países/usuários, volume, consentimento, segurança e uso comercial.</li><li>Após aprovação, configurar OAuth/feed Push ou Ping-Pull com as instruções privadas e testar no ambiente da Garmin.</li><li>Pedir confirmação por escrito sobre métricas habilitadas, licença, modelos e se “Enhanced Beat-to-Beat” é HRV antes de exibir HRV.</li></ol>
+            <p class="small mb-0"><a href="https://www.garmin.com/en-US/forms/developercontactus/" target="_blank" rel="noopener">Contato oficial para desenvolvedores Garmin</a> · <a href="https://developer.garmin.com/gc-developer-program/" target="_blank" rel="noopener">Connect Developer Program</a></p>
+          </div></section>
+        </div>
+        <div class="col-lg-6">
+          <section class="card border-0 shadow-sm h-100"><div class="card-body p-4">
+            <div class="d-flex justify-content-between"><h5 class="fw-bold">Amazfit / Zepp</h5><span class="badge text-bg-warning">Cloud API a confirmar</span></div>
+            <p class="text-muted">A documentação pública atual descreve principalmente Mini Programs Zepp OS e um Side Service no app Zepp; não confirma uma API cloud pública para vincular contas e recuperar histórico.</p>
+            <ol><li>Solicitar à Zepp Health o programa de parceiro/enterprise vigente para o Brasil, com OAuth, dados de atividade/sono/FC/HRV, contrato, limites, retenção e revogação.</li><li>Não usar endpoints Huami antigos, scraping ou credenciais extraídas do aplicativo.</li><li>Alternativa local: desenvolver Mini Program + Side Service, que exige relógio/modelo compatível, app Zepp, permissões e transmissão do telefone ao backend; não equivale a conectar a conta cloud.</li><li>Fazer piloto por modelo/API level e publicar o Mini Program após revisão.</li></ol>
+            <p class="small mb-0"><a href="https://docs.zepp.com/" target="_blank" rel="noopener">Documentação oficial Zepp OS</a></p>
+          </div></section>
+        </div>
+        <div class="col-lg-6">
+          <section class="card border-0 shadow-sm h-100"><div class="card-body p-4">
+            <div class="d-flex justify-content-between"><h5 class="fw-bold">Zeblaze</h5><span class="badge text-bg-secondary">Sem API pública documentada</span></div>
+            <p class="text-muted">Não foi localizada API cloud/OAuth pública da Zeblaze. Não prometa conexão direta até resposta formal do fornecedor.</p>
+            <ol><li>Identificar modelos e app usado (Zeblaze Fit ou Zeblaze Connect).</li><li>Solicitar ao canal B2B/OEM API/SDK, ambiente de teste, scopes de saúde, termos, suporte e compatibilidade por modelo.</li><li>Para usuários de iPhone e modelos que gravem dados compatíveis, avaliar integração nativa com Apple HealthKit; exige app iOS, permissões locais e só permite ler os tipos efetivamente gravados/consentidos.</li><li>Não tratar Health Connect Android como ponte universal nem inferir HRV a partir de FC/estresse.</li></ol>
+            <p class="small mb-0"><a href="mailto:penina.peng@zeblaze.com">Contato B2B Zeblaze</a> · <a href="mailto:Bruce.zhang@zeblaze.com">Contato OEM</a></p>
+          </div></section>
+        </div>
+      </div>
+
+      <section class="card border-0 shadow-sm mt-4"><div class="card-body p-4">
+        <h5 class="fw-bold">O que ainda depende do Thiago</h5>
+        <ul class="mb-0"><li>Criar/obter as credenciais Strava no painel do fornecedor e inserir somente no ambiente da VPS; elas ainda não foram fornecidas nem gravadas.</li><li>Solicitar acesso Garmin e Zepp, e decidir se vale fazer candidatura COROS Partner API além do MCP por usuário.</li><li>Definir cobertura e texto de consentimento/privacidade por marca antes de anunciar suporte em produção.</li></ul>
+        <p class="small text-muted mt-3 mb-0">Guia pesquisado em 12/10/2026. A aprovação, disponibilidade por região/modelo, termos e limites podem mudar; confirme sempre nas páginas oficiais ligadas acima.</p>
+      </div></section>
+    </main>
+  </div>
+</div>
+{% endblock %}

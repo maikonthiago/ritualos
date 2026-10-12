@@ -38,6 +38,29 @@
     </article>
   </section>
 
+  <section class="rounded-2xl border border-orange-200 bg-white p-5 md:p-6 mb-6" data-connect-url="{{ url_for('strava_connect') }}">
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div class="max-w-3xl">
+        <p class="text-xs uppercase tracking-[.16em] text-orange-700 font-semibold">Conexão independente</p>
+        <h2 class="text-lg font-semibold mt-1">Strava · suas atividades</h2>
+        <p id="strava-connection-status" class="text-sm text-slate-600 mt-2">Verificando conexão…</p>
+        <p class="text-xs text-slate-500 mt-2">A lista é visível somente para você e fica separada das demais fontes. As atividades são buscadas ao vivo e não são persistidas pelo RitualOS; sincronize novamente para consultar depois. Por exigência da política da Strava, esses dados não entram em cálculos de recuperação/carga, não são combinados com outras fontes e não são enviados ao agente de treino, nem mesmo ao modelo local.</p>
+      </div>
+      <div class="flex flex-wrap gap-2 items-center">
+        <button id="strava-action" type="button" data-configured="false" data-connected="false" disabled class="rounded-xl bg-orange-600 px-4 py-2.5 text-white text-sm font-medium disabled:opacity-50">Connect with Strava</button>
+        <button id="strava-disconnect" type="button" class="hidden rounded-xl border border-slate-300 px-4 py-2.5 text-sm hover:bg-slate-50">Desconectar e apagar</button>
+      </div>
+    </div>
+    <label id="strava-private-option" class="mt-4 flex items-start gap-2 text-xs text-slate-600">
+      <input id="strava-private" type="checkbox" class="mt-0.5 rounded border-slate-300">
+      <span>Solicitar o escopo mais amplo <code>activity:read_all</code> para incluir atividades privadas (Only You). Esse escopo também pode permitir dados associados a privacy zones; o RitualOS importa apenas resumos de atividades, nunca rotas ou coordenadas. Opcional; conceda apenas se quiser.</span>
+    </label>
+    <div class="mt-4 border-t border-orange-100 pt-4">
+      <div class="flex items-center justify-between gap-3"><h3 class="font-medium text-sm">Atividades recentes no Strava</h3><a href="https://www.strava.com/" target="_blank" rel="noopener" class="text-xs text-orange-700 hover:underline">Abrir Strava</a></div>
+      <div id="strava-activity-list" class="mt-2 divide-y divide-slate-100"><p class="text-sm text-slate-400 py-3">Conecte sua conta para exibir atividades aqui.</p></div>
+    </div>
+  </section>
+
   <section class="grid lg:grid-cols-[.85fr_1.15fr] gap-5">
     <article class="rounded-2xl border border-slate-200 bg-white p-5 md:p-6">
       <h2 class="text-lg font-semibold">Conectar ecossistema</h2>
@@ -51,7 +74,7 @@
       </div>
     </article>
     <article class="rounded-2xl border border-slate-200 bg-white p-5 md:p-6">
-      <div class="flex items-center justify-between"><div><h2 class="text-lg font-semibold">Atividade recente</h2><p class="text-sm text-slate-500 mt-1">Uma linha temporal entre fontes conectadas.</p></div><button id="refresh-data" class="text-sm text-teal-800 hover:underline">Atualizar</button></div>
+      <div class="flex items-center justify-between"><div><h2 class="text-lg font-semibold">Atividade recente</h2><p class="text-sm text-slate-500 mt-1">Fontes não-Strava; Strava aparece em uma lista separada.</p></div><button id="refresh-data" class="text-sm text-teal-800 hover:underline">Atualizar</button></div>
       <div id="activity-list" class="mt-4 divide-y divide-slate-100"><p class="text-sm text-slate-400 py-4">Ainda não há atividades importadas.</p></div>
     </article>
   </section>
@@ -63,7 +86,7 @@
     <p class="mt-3 text-sm text-slate-500">Este código de uso único expira em 5 minutos. O aplicativo companion do relógio deve enviá-lo à rota pública de pareamento antes de sincronizar dados.</p>
     <button id="request-code" class="mt-5 w-full rounded-xl bg-teal-800 px-4 py-3 text-white">Gerar código de pareamento</button>
     <p id="pair-code" class="mt-4 text-center text-3xl tracking-[.35em] font-semibold text-teal-900" aria-live="polite"></p>
-    <p class="mt-4 text-xs text-slate-400">O RitualOS ainda não realiza login OAuth direto em Garmin, Apple Health, Google Health Connect ou Zepp sem credenciais/autorizações oficiais do fornecedor.</p>
+    <p class="mt-4 text-xs text-slate-400">Strava usa OAuth do próprio fornecedor. Garmin, COROS, Zepp/Amazfit e Zeblaze seguem os requisitos oficiais informados pelo administrador; pareamento companion não equivale a login na conta do fabricante.</p>
   </section>
 </div>
 <script>
@@ -88,6 +111,10 @@
     list.innerHTML=`<div class="rounded-xl border border-teal-100 bg-teal-50/60 p-3"><p class="font-medium">${esc(plan.title||'Plano RitualOS')}</p><p class="mt-1 text-xs text-slate-600">${esc(plan.summary||'')}</p></div>${days}<ul class="list-disc pl-5 pt-2 text-xs text-slate-500 space-y-1">${notes}</ul>`;
   }
   function esc(s) { const el=document.createElement('span'); el.textContent=s ?? ''; return el.innerHTML; }
+  function renderStravaActivities(items) {
+    const list=document.getElementById('strava-activity-list');
+    list.innerHTML=(items||[]).length ? items.map(a=>`<div class="flex items-center justify-between gap-3 py-3 text-sm"><div><p class="font-medium">${esc(a.activity_type)}</p><p class="text-xs text-slate-500 mt-1">${esc(a.date)} · ${a.duration_minutes?esc(a.duration_minutes)+' min':''}${a.distance_km?' · '+esc(a.distance_km)+' km':''}${a.avg_hr?' · '+esc(a.avg_hr)+' bpm':''}</p></div><a class="shrink-0 text-xs text-orange-700 hover:underline" href="${esc(a.view_url||'https://www.strava.com/')}" target="_blank" rel="noopener noreferrer">View on Strava</a></div>`).join('') : '<p class="text-sm text-slate-400 py-3">Sincronize sua conta para exibir atividades recentes nesta sessão.</p>';
+  }
   function render(data) {
     const m=data.metrics || {}, s=data.summary || {};
     document.getElementById('recovery-score').textContent = fmt(m.recovery_score, '%');
@@ -108,6 +135,18 @@
     devices.innerHTML=(data.devices||[]).length ? data.devices.map(d=>`<div class="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2 text-sm"><span>${esc(d.name)} · ${esc(d.platform)}<small class="block text-xs text-slate-400">${d.last_sync_at?'Sincronizado':'Vinculado'}</small></span><button type="button" data-revoke="${Number(d.id)}" class="text-xs text-rose-700 hover:underline">Revogar</button></div>`).join('') : '<p class="text-sm text-slate-400">Nenhum dispositivo vinculado.</p>';
     const activities=document.getElementById('activity-list');
     activities.innerHTML=(data.recent_activities||[]).length ? data.recent_activities.map(a=>`<div class="flex justify-between gap-3 py-3 text-sm"><div><p class="font-medium">${esc(a.activity_type)} <span class="font-normal text-slate-400">· ${esc(a.source)}</span></p><p class="text-xs text-slate-500 mt-1">${esc(a.date)}${a.device_name?' · '+esc(a.device_name):''}</p></div><div class="text-right text-xs text-slate-600">${a.duration_minutes?esc(a.duration_minutes)+' min':''}${a.distance_km?' · '+esc(a.distance_km)+' km':''}${a.avg_hr?' · '+esc(a.avg_hr)+' bpm':''}</div></div>`).join('') : '<p class="text-sm text-slate-400 py-4">Ainda não há atividades importadas.</p>';
+    const strava=data.strava || {};
+    const status=document.getElementById('strava-connection-status');
+    const action=document.getElementById('strava-action');
+    const disconnect=document.getElementById('strava-disconnect');
+    action.dataset.configured=String(Boolean(strava.configured));
+    action.dataset.connected=String(Boolean(strava.connected));
+    action.disabled=!strava.configured;
+    action.textContent=strava.connected?'Sincronizar Strava':'Connect with Strava';
+    disconnect.classList.toggle('hidden',!strava.connected);
+    document.getElementById('strava-private-option').classList.toggle('hidden',!strava.configured || Boolean(strava.connected));
+    status.textContent=!strava.configured?'Conexão ainda não ativada pelo administrador.':strava.connected?`Conta conectada${strava.last_sync_at?' · última sincronização '+strava.last_sync_at.replace('T',' ').slice(0,16)+' UTC':''}.`:'Ainda não conectado. Você será enviado ao consentimento oficial da Strava.';
+    renderStravaActivities(data.strava_activities||[]);
     renderPlan(data.plan);
   }
   async function load() { try { render(await api('/api/fitness/dashboard',{method:'GET', headers:{}})); } catch(e) { toast(e.message); } }
@@ -117,6 +156,25 @@
   document.getElementById('close-pair').addEventListener('click',()=>{ document.getElementById('pair-modal').classList.add('hidden'); document.getElementById('pair-modal').classList.remove('flex'); });
   document.getElementById('request-code').addEventListener('click',async()=>{ try { const r=await api('/api/fitness/pairing',{method:'POST',body:'{}'}); document.getElementById('pair-code').textContent=r.code; } catch(e) { toast(e.message); } });
   document.getElementById('import-data').addEventListener('click',async()=>{ try { const p=JSON.parse(document.getElementById('import-json').value); const r=await api('/api/fitness/import',{method:'POST',body:JSON.stringify(p)}); toast(`Importação concluída: ${r.created} novos, ${r.updated} atualizados.`); document.getElementById('import-json').value=''; await load(); } catch(e) { toast(e instanceof SyntaxError ? 'JSON inválido. Revise o conteúdo antes de importar.' : e.message); } });
+  document.getElementById('strava-action').addEventListener('click',async(e)=>{
+    const button=e.currentTarget;
+    if(button.dataset.connected==='true'){
+      button.disabled=true;
+      try { const r=await api('/api/fitness/strava/sync',{method:'POST',body:'{}'}); toast(`Strava consultado ao vivo: ${r.count} atividades.`); await load(); renderStravaActivities(r.activities||[]); }
+      catch(err){toast(err.message);await load();}
+      finally{button.disabled=false;}
+      return;
+    }
+    const privateScope=document.getElementById('strava-private').checked?'1':'0';
+    window.location.assign(`${document.querySelector('[data-connect-url]').dataset.connectUrl}?private=${privateScope}`);
+  });
+  document.getElementById('strava-disconnect').addEventListener('click',async(e)=>{
+    if(!window.confirm('Desconectar a Strava e apagar imediatamente as atividades em cache deste RitualOS?')) return;
+    const button=e.currentTarget;button.disabled=true;
+    try { const r=await api('/api/fitness/strava/disconnect',{method:'POST',body:'{}'}); toast(r.message || 'Strava desconectado; cache local apagado.'); await load(); }
+    catch(err){toast(err.message);}
+    finally{button.disabled=false;}
+  });
   document.getElementById('generate-plan').addEventListener('click',async(e)=>{ const button=e.currentTarget; button.disabled=true; button.textContent='Gerando…'; try { const r=await api('/api/fitness/plan',{method:'POST',body:JSON.stringify({goal:document.getElementById('training-goal').value})}); renderPlan(r.plan); document.getElementById('plan-mode').textContent=r.local_ai?'IA local':'Plano local de contingência'; toast(r.local_ai?'Plano criado pelo agente local.':'Modelo local indisponível; plano conservador de contingência criado.'); } catch(err) { toast(err.message); } finally { button.disabled=false; button.textContent='Gerar'; } });
   load();
 })();

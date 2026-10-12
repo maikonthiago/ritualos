@@ -1352,6 +1352,25 @@ def admin_financial():
 def admin_settings():
     # Placeholder for Settings Page
     return render_template('admin_settings.html')
+
+@app.route('/admin/integrations')
+@login_required
+@admin_required
+def admin_integrations():
+    strava_configured = bool(os.getenv('STRAVA_CLIENT_ID') and os.getenv('STRAVA_CLIENT_SECRET'))
+    redirect_uri = os.getenv('STRAVA_REDIRECT_URI') or 'https://ritualos.com.br/api/fitness/strava/callback'
+    return render_template('admin_integrations.html',
+                           active_page='integrations',
+                           strava_configured=strava_configured,
+                           strava_redirect_uri=redirect_uri)
+
+@app.route('/admin/integrations/guide')
+@login_required
+@admin_required
+def admin_integrations_guide():
+    return send_from_directory(app.root_path, 'WEARABLE_PROVIDER_GUIDE.md',
+                               as_attachment=True, download_name='RitualOS-guia-integracao-wearables.md')
+
 # ==================== ADMIN API ====================
 
 

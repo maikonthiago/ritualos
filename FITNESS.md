@@ -4,7 +4,7 @@ O módulo **Movimento** reúne as atividades e sinais de bem-estar enviados ao R
 
 ## Agente de treino
 
-A geração de plano tenta usar exclusivamente o Ollama local em `http://127.0.0.1:11434/api/generate`, com `qwen2.5:1.5b` por padrão. A URL é limitada a endereços loopback, privados/link-local ou nomes internos de uma única parte; destinos públicos não são chamados. Não há chamada a API paga neste fluxo. Ajustes opcionais: `TRAINING_AGENT_URL`, `TRAINING_AGENT_MODEL` e `TRAINING_AGENT_TIMEOUT`.
+A geração de plano tenta usar exclusivamente o Ollama local em `http://127.0.0.1:11434/api/generate`, com `qwen2.5:1.5b` por padrão. A URL é limitada a endereços loopback, privados/link-local ou nomes internos de uma única parte; destinos públicos não são chamados. Não há chamada a API paga neste fluxo. Dados da Strava são expressamente excluídos de qualquer contexto do agente, métricas ou agregações. Ajustes opcionais: `TRAINING_AGENT_URL`, `TRAINING_AGENT_MODEL` e `TRAINING_AGENT_TIMEOUT`.
 
 A resposta do modelo é JSON e precisa passar validação semântica do servidor. O calendário é definido no servidor e a distribuição inicial é 3 cardio, 2 força, 1 recuperação e 1 descanso, com no máximo 2 sessões de qualidade. O agente considera atividades recentes, dados de recuperação disponíveis, objetivo informado e, quando presente, o check-in de humor do RitualOS. Se o modelo local estiver indisponível ou retornar um plano inválido, o sistema usa um plano determinístico conservador, identificado por `generation_mode=deterministic_fallback`.
 
@@ -12,11 +12,11 @@ O indicador “Recuperação RitualOS” é um proxy explicável construído a p
 
 ## Importação e protocolo de dispositivo
 
-Na tela `/fitness`, o usuário autenticado pode importar JSON normalizado com até 100 amostras por lote. Fontes aceitas: `manual`, `apple_health`, `health_connect`, `garmin`, `amazfit`, `xiaomi`, `strava` e `watch`. Campos reconhecidos incluem data, modalidade, duração, distância, FC média/máxima/em repouso, HRV e linha de base, sono, passos, gasto energético, carga, recuperação, estresse, VO₂max e esforço percebido (RPE). Reimportações são idempotentes por usuário, fonte e identificador externo.
+Na tela `/fitness`, o usuário autenticado pode importar JSON normalizado com até 100 amostras por lote. Fontes aceitas na importação são `manual`, `apple_health`, `health_connect`, `garmin`, `amazfit`, `xiaomi` e `watch`; **Strava não pode ser importada manualmente**, usa OAuth próprio. Campos reconhecidos incluem data, modalidade, duração, distância, FC média/máxima/em repouso, HRV e linha de base, sono, passos, gasto energético, carga, recuperação, estresse, VO₂max e esforço percebido (RPE). Reimportações são idempotentes por usuário, fonte e identificador externo.
 
 Um cliente companion pode pedir código temporário pelo endpoint autenticado `POST /api/fitness/pairing`. O código expira em cinco minutos. Para concluir o pareamento, envie `POST /api/fitness/pairing/confirm` com `code`, `device_id`, `device_name` e `platform`; a resposta entrega `watch_token` uma única vez. O servidor guarda apenas hashes de identificadores e do token. Envie atividades a `POST /api/fitness/sync` com o header `X-RitualOS-Watch-Key: <watch_token>` e um objeto JSON `{ "activities": [...] }`. A conta pode revogar o dispositivo no painel; revogar encerra novos syncs sem remover atividades já importadas.
 
-**Estado de integração:** o contrato de pareamento/sync e a importação JSON estão implementados no backend e na tela do RitualOS. Não acompanha um app nativo companion, OAuth de fabricante ou SDK de Apple Health/Health Connect; portanto, o código de pareamento sozinho não ativa Garmin, Apple Watch, Fitbit, Zepp ou outro relógio. A importação manual JSON funciona já; conexão direta exige adicionar o cliente nativo/integração oficial e as respectivas permissões do fornecedor. Não armazenar credenciais de relógios ou serviços de saúde no JSON.
+**Estado de integração:** o contrato companion está implementado. O fluxo Strava OAuth está implementado, mas só é ativado quando o administrador cadastrar `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET` e `STRAVA_REDIRECT_URI` no ambiente. Consulta até 100 atividades ao vivo para uma lista isolada do próprio usuário; não persiste as atividades. Solicita `activity:read` por padrão; `activity:read_all` é opcional e mais amplo. Desconectar revoga o token e apaga qualquer dado legado local. A política atual não permite usar os dados Strava em IA, recuperação, carga, análise ou combinação com outras fontes. Garmin depende de candidatura; COROS MCP ainda requer implementação própria; Zepp/Amazfit depende de acesso de parceiro ou cliente Zepp OS; Zeblaze não publica API cloud documentada. Não acompanha app nativo companion nem SDK iOS/Android. Não armazenar credenciais de relógios ou serviços de saúde no JSON.
 
 ## Endpoints autenticados
 
@@ -29,5 +29,9 @@ Um cliente companion pode pedir código temporário pelo endpoint autenticado `P
 | `POST` | `/api/fitness/devices/{id}/revoke` | Revogar dispositivo do próprio usuário |
 | `POST` | `/api/fitness/pairing/confirm` | Concluir pareamento usando código temporário |
 | `POST` | `/api/fitness/sync` | Ingestão autenticada com token do dispositivo |
+| `GET` | `/api/fitness/strava/connect` | Iniciar OAuth Strava do usuário atual; `?private=1` pede permissão adicional |
+| `GET` | `/api/fitness/strava/callback` | Callback OAuth validado com state |
+| `POST` | `/api/fitness/strava/sync` | Sincronizar atividades Strava para lista isolada |
+| `POST` | `/api/fitness/strava/disconnect` | Revogar autorização e apagar qualquer registro legado local |
 
-Dados biométricos são limitados ao `user_id` e às rotas autenticadas. Os identificadores externos são hash para deduplicação; os valores necessários para tendências são preservados com a fonte e a data.
+Dados biométricos são limitados ao `user_id` e às rotas autenticadas. Tokens OAuth são cifrados pelo servidor. Os identificadores externos de fontes importadas são hash para deduplicação; dados Strava são retornados sem cache persistente, em painel próprio, e nunca participam de tendências ou planos. O expurgo diário de sete dias também remove registros legados eventualmente presentes.

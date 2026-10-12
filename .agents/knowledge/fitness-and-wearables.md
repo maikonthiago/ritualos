@@ -13,6 +13,8 @@ Não importar para este módulo registros pessoais, anamnese, avaliações indiv
 - O score de recuperação RitualOS é apenas um proxy transparente e limitado. Não é diagnóstico, dado clínico, nem o mesmo score calculado por Garmin, Whoop, Bevel ou outro fabricante.
 - APIs diretas, OAuth e sync em nuvem exigem acesso/credenciais oficiais da plataforma. O protocolo de sync do RitualOS não implica compatibilidade já homologada com esses serviços.
 - Uma atividade enviada mais de uma vez deve ser atualizada idempotentemente pela combinação de usuário, fonte e identificador externo.
+- **Strava API (política de 2026):** nunca enviar dados Strava nem derivados ao agente de treino, mesmo se local; não usar em métricas de recuperação/carga, análises, agregação ou combinação com outras fontes. Apresentar apenas em lista isolada ao próprio usuário. Preferir resposta efêmera sem persistência (o limite permitido de cache é 7 dias, não uma meta); desconectar deve revogar e apagar dados locais. A exceção do Strava MCP não autoriza acesso comercial/de terceiros pelo RitualOS.
+- Rejeitar importação manual/companion rotulada como `strava`; aceitar esse provedor apenas pelo fluxo OAuth dedicado, para preservar consentimento, escopos, cache e exclusão.
 
 ## Treinos e agente local
 
