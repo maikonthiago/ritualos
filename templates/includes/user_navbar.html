@@ -23,6 +23,12 @@
             <span class="text-[10px]">Coach</span>
         </a>
 
+        <a href="{{ url_for('fitness_dashboard') }}"
+            class="flex flex-col items-center justify-center w-full h-full space-y-1 text-gray-500 hover:text-black dark:hover:text-white {{ 'text-black dark:text-white font-medium' if request.endpoint == 'fitness_dashboard' else '' }}">
+            <span aria-hidden="true" class="text-xl leading-6">◉</span>
+            <span class="text-[10px]">Movimento</span>
+        </a>
+
         <a href="{{ url_for('settings') }}"
             class="flex flex-col items-center justify-center w-full h-full space-y-1 text-gray-500 hover:text-black dark:hover:text-white {{ 'text-black dark:text-white font-medium' if request.endpoint == 'settings' else '' }}">
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
@@ -49,6 +55,8 @@
                 <a href="{{ url_for('chat') }}"
                     class="text-sm font-medium hover:text-gray-600 transition-colors {{ 'text-black' if request.endpoint == 'chat' else 'text-gray-500' }}">Coach
                     AI</a>
+                <a href="{{ url_for('fitness_dashboard') }}"
+                    class="text-sm font-medium hover:text-gray-600 transition-colors {{ 'text-black' if request.endpoint == 'fitness_dashboard' else 'text-gray-500' }}">Movimento</a>
                 <a href="{{ url_for('settings') }}"
                     class="text-sm font-medium hover:text-gray-600 transition-colors {{ 'text-black' if request.endpoint == 'settings' else 'text-gray-500' }}">Configurações</a>
             </nav>

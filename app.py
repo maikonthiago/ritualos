@@ -37,6 +37,7 @@ from models import (
     CompletedAction
 )
 from ai_service import AIService
+from fitness_routes import register_fitness_routes
 
 from flask_migrate import Migrate
 from flask_wtf.csrf import CSRFProtect
@@ -107,6 +108,7 @@ login_manager.login_view = 'login'
 jwt = JWTManager(app)
 socketio = SocketIO(app, cors_allowed_origins="*")
 CORS(app)
+register_fitness_routes(app, limiter, csrf)
 
 # Inicializar serviço de IA
 ai_service = AIService(app.config.get('OPENAI_API_KEY'))

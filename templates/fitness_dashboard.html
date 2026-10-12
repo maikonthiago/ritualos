@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block content %}
+{% include 'includes/user_navbar.html' %}
+<main class="container mx-auto max-w-6xl px-4 py-8 pb-28">
+  <header class="flex flex-wrap items-start justify-between gap-4 mb-8">
+    <div>
+      <p class="text-xs uppercase tracking-[.2em] text-teal-700 font-semibold">RitualOS · Movimento & recuperação</p>
+      <h1 class="text-3xl md:text-4xl font-light mt-2">Seu ritmo, em contexto.</h1>
+      <p class="text-gray-500 mt-2 max-w-2xl">Atividades, sono e sinais do relógio reunidos para orientar o próximo passo — sem transformar um número isolado em diagnóstico.</p>
+    </div>
+    <button id="connect-device" class="px-4 py-3 rounded-xl bg-teal-800 text-white hover:bg-teal-900 transition">Vincular dispositivo</button>
+  </header>
+
+  <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6" aria-label="Resumo de hoje">
+    <article class="rounded-2xl border border-slate-200 bg-white p-5"><p class="text-sm text-slate-500">Recuperação RitualOS</p><p id="recovery-score" class="text-3xl font-semibold mt-2">—</p><p id="recovery-label" class="text-xs text-slate-500 mt-2">Aguardando dados</p></article>
+    <article class="rounded-2xl border border-slate-200 bg-white p-5"><p class="text-sm text-slate-500">Sono recente</p><p id="sleep-value" class="text-3xl font-semibold mt-2">—</p><p class="text-xs text-slate-500 mt-2">Horas informadas pelo sensor</p></article>
+    <article class="rounded-2xl border border-slate-200 bg-white p-5"><p class="text-sm text-slate-500">FC em repouso</p><p id="rhr-value" class="text-3xl font-semibold mt-2">—</p><p class="text-xs text-slate-500 mt-2">bpm · último registro</p></article>
+    <article class="rounded-2xl border border-slate-200 bg-white p-5"><p class="text-sm text-slate-500">HRV</p><p id="hrv-value" class="text-3xl font-semibold mt-2">—</p><p class="text-xs text-slate-500 mt-2">ms · compare com sua tendência</p></article>
+  </section>
+
+  <section class="grid lg:grid-cols-[1.2fr_.8fr] gap-5 mb-6">
+    <article class="rounded-2xl border border-slate-200 bg-white p-5 md:p-6">
+      <div class="flex justify-between items-center gap-4"><div><h2 class="text-lg font-semibold">Carga da semana</h2><p class="text-sm text-slate-500 mt-1">Volume observado nos últimos sete dias.</p></div><span class="text-xs rounded-full bg-teal-50 text-teal-800 px-3 py-1">Visão consolidada</span></div>
+      <div class="grid grid-cols-3 gap-3 mt-6">
+        <div><p id="sessions-count" class="text-2xl font-medium">—</p><p class="text-xs text-slate-500">sessões</p></div>
+        <div><p id="minutes-count" class="text-2xl font-medium">—</p><p class="text-xs text-slate-500">minutos</p></div>
+        <div><p id="distance-count" class="text-2xl font-medium">—</p><p class="text-xs text-slate-500">km registrados</p></div>
+      </div>
+      <div class="mt-5"><p class="text-xs text-slate-500">Carga relativa (semana atual / anterior)</p><p id="load-ratio" class="font-medium mt-1">—</p></div>
+      <div class="mt-5 rounded-xl bg-teal-50/70 px-4 py-3"><p class="text-xs uppercase tracking-wide text-teal-900">Rituais de hoje</p><p id="ritual-context" class="mt-1 text-sm text-slate-700">Sem check-in ainda.</p></div>
+      <p id="metric-note" class="text-xs text-slate-400 mt-5 leading-relaxed">Indicadores são estimativas próprias do RitualOS, dependem da qualidade e origem dos dados e não equivalem aos escores de um fabricante.</p>
+    </article>
+    <article class="rounded-2xl border border-slate-200 bg-white p-5 md:p-6">
+      <div class="flex items-start justify-between gap-3"><div><h2 class="text-lg font-semibold">Plano da semana</h2><p class="text-sm text-slate-500 mt-1">Criado com IA local quando disponível.</p></div><span id="plan-mode" class="text-xs text-slate-500"></span></div>
+      <label for="training-goal" class="block text-xs text-slate-500 mt-5 mb-1">Seu objetivo</label>
+      <div class="flex gap-2"><input id="training-goal" value="Condicionamento geral" maxlength="240" class="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm"><button id="generate-plan" class="rounded-xl bg-slate-900 px-4 py-2 text-white text-sm hover:bg-slate-700">Gerar</button></div>
+      <div id="plan-list" class="mt-5 space-y-2 text-sm"><p class="text-slate-400">Gere um plano para ver sua semana aqui.</p></div>
+    </article>
+  </section>
+
+  <section class="grid lg:grid-cols-[.85fr_1.15fr] gap-5">
+    <article class="rounded-2xl border border-slate-200 bg-white p-5 md:p-6">
+      <h2 class="text-lg font-semibold">Conectar ecossistema</h2>
+      <p class="text-sm text-slate-500 mt-2">O RitualOS aceita sincronização via app companion e importação padronizada. Conexões diretas com serviços de fabricantes exigem integração OAuth aprovada por cada fornecedor.</p>
+      <div id="device-list" class="mt-4 space-y-2"><p class="text-sm text-slate-400">Nenhum dispositivo vinculado.</p></div>
+      <div class="border-t border-slate-100 mt-5 pt-5">
+        <label for="import-json" class="block text-sm font-medium">Importar amostra JSON</label>
+        <p class="text-xs text-slate-500 mt-1">Use dados exportados do seu app de saúde; nunca inclua senha, token ou informação que não queira compartilhar.</p>
+        <textarea id="import-json" rows="5" class="w-full mt-3 rounded-xl border border-slate-200 p-3 text-xs font-mono" placeholder='{"source":"apple_health","activities":[{"date":"2026-10-12","activity_type":"run","duration_minutes":32,"distance_km":4.2,"avg_hr":145,"sleep_hours":7.5,"hrv_ms":52}]}'></textarea>
+        <button id="import-data" class="mt-2 rounded-xl border border-slate-300 px-4 py-2 text-sm hover:bg-slate-50">Importar dados</button>
+      </div>
+    </article>
+    <article class="rounded-2xl border border-slate-200 bg-white p-5 md:p-6">
+      <div class="flex items-center justify-between"><div><h2 class="text-lg font-semibold">Atividade recente</h2><p class="text-sm text-slate-500 mt-1">Uma linha temporal entre fontes conectadas.</p></div><button id="refresh-data" class="text-sm text-teal-800 hover:underline">Atualizar</button></div>
+      <div id="activity-list" class="mt-4 divide-y divide-slate-100"><p class="text-sm text-slate-400 py-4">Ainda não há atividades importadas.</p></div>
+    </article>
+  </section>
+  <p id="feedback" role="status" class="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 hidden rounded-xl bg-slate-900 text-white px-4 py-3 text-sm shadow-lg z-[70]"></p>
+</main>
+<div id="pair-modal" class="fixed inset-0 z-[80] hidden items-center justify-center bg-slate-950/50 p-4">
+  <section class="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+    <div class="flex justify-between items-center"><h2 class="text-lg font-semibold">Vincular dispositivo</h2><button id="close-pair" class="text-slate-400" aria-label="Fechar">×</button></div>
+    <p class="mt-3 text-sm text-slate-500">Este código de uso único expira em 5 minutos. O aplicativo companion do relógio deve enviá-lo à rota pública de pareamento antes de sincronizar dados.</p>
+    <button id="request-code" class="mt-5 w-full rounded-xl bg-teal-800 px-4 py-3 text-white">Gerar código de pareamento</button>
+    <p id="pair-code" class="mt-4 text-center text-3xl tracking-[.35em] font-semibold text-teal-900" aria-live="polite"></p>
+    <p class="mt-4 text-xs text-slate-400">O RitualOS ainda não realiza login OAuth direto em Garmin, Apple Health, Google Health Connect ou Zepp sem credenciais/autorizações oficiais do fornecedor.</p>
+  </section>
+</div>
+<script>
+(() => {
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  const feedback = document.getElementById('feedback');
+  function toast(text) { feedback.textContent = text; feedback.classList.remove('hidden'); setTimeout(() => feedback.classList.add('hidden'), 4200); }
+  async function api(url, opts={}) {
+    const response = await fetch(url, {credentials:'same-origin', ...opts, headers:{'Content-Type':'application/json','X-CSRFToken':csrf, ...(opts.headers||{})}});
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Não foi possível concluir a solicitação.');
+    return result;
+  }
+  const fmt = (value, unit='') => value === null || value === undefined || value === '' ? '—' : `${value}${unit}`;
+  function renderPlan(plan) {
+    const list = document.getElementById('plan-list');
+    const mode = document.getElementById('plan-mode');
+    if (!plan) { list.innerHTML = '<p class="text-slate-400">Gere um plano para ver sua semana aqui.</p>'; mode.textContent=''; return; }
+    mode.textContent = plan.generation_mode === 'local_ollama' ? 'IA local' : 'Plano local de contingência';
+    const days=(plan.days || []).map(day => `<div class="flex items-start gap-3 rounded-xl bg-slate-50 p-3"><span class="w-16 shrink-0 text-xs font-semibold text-teal-900">${esc(day.weekday)}</span><div class="min-w-0"><p class="font-medium">${esc(day.name)} <span class="font-normal text-slate-500">· ${Number(day.duration_minutes)||0} min</span></p><p class="text-xs text-slate-500 mt-1">${esc(day.intensity)} — ${esc(day.details)}</p></div></div>`).join('');
+    const notes=(plan.safety_notes||[]).map(note=>`<li>${esc(note)}</li>`).join('');
+    list.innerHTML=`<div class="rounded-xl border border-teal-100 bg-teal-50/60 p-3"><p class="font-medium">${esc(plan.title||'Plano RitualOS')}</p><p class="mt-1 text-xs text-slate-600">${esc(plan.summary||'')}</p></div>${days}<ul class="list-disc pl-5 pt-2 text-xs text-slate-500 space-y-1">${notes}</ul>`;
+  }
+  function esc(s) { const el=document.createElement('span'); el.textContent=s ?? ''; return el.innerHTML; }
+  function render(data) {
+    const m=data.metrics || {}, s=data.summary || {};
+    document.getElementById('recovery-score').textContent = fmt(m.recovery_score, '%');
+    document.getElementById('recovery-label').textContent = m.status_label || 'Aguardando dados';
+    document.getElementById('sleep-value').textContent = fmt(m.sleep_hours, ' h');
+    document.getElementById('rhr-value').textContent = fmt(m.resting_hr, ' bpm');
+    document.getElementById('hrv-value').textContent = fmt(m.hrv_ms, ' ms');
+    document.getElementById('sessions-count').textContent = fmt(s.sessions_7d);
+    document.getElementById('minutes-count').textContent = fmt(s.minutes_7d);
+    document.getElementById('distance-count').textContent = fmt(s.distance_km_7d, ' km');
+    document.getElementById('load-ratio').textContent = s.load_ratio === null ? 'Histórico insuficiente para comparar' : `${s.load_ratio}× da semana anterior`;
+    document.getElementById('metric-note').textContent = m.score_note || 'Métricas consolidadas de forma orientativa.';
+    const ritual=data.ritual_context || {};
+    const moodLabels={normal:'normal',hard:'dia difícil'};
+    const mood=ritual.mood ? (moodLabels[ritual.mood] || ritual.mood) : 'sem check-in de humor';
+    document.getElementById('ritual-context').textContent=`${mood} · ${Number(ritual.completed_micro_actions)||0} microações concluídas`;
+    const devices=document.getElementById('device-list');
+    devices.innerHTML=(data.devices||[]).length ? data.devices.map(d=>`<div class="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2 text-sm"><span>${esc(d.name)} · ${esc(d.platform)}<small class="block text-xs text-slate-400">${d.last_sync_at?'Sincronizado':'Vinculado'}</small></span><button type="button" data-revoke="${Number(d.id)}" class="text-xs text-rose-700 hover:underline">Revogar</button></div>`).join('') : '<p class="text-sm text-slate-400">Nenhum dispositivo vinculado.</p>';
+    const activities=document.getElementById('activity-list');
+    activities.innerHTML=(data.recent_activities||[]).length ? data.recent_activities.map(a=>`<div class="flex justify-between gap-3 py-3 text-sm"><div><p class="font-medium">${esc(a.activity_type)} <span class="font-normal text-slate-400">· ${esc(a.source)}</span></p><p class="text-xs text-slate-500 mt-1">${esc(a.date)}${a.device_name?' · '+esc(a.device_name):''}</p></div><div class="text-right text-xs text-slate-600">${a.duration_minutes?esc(a.duration_minutes)+' min':''}${a.distance_km?' · '+esc(a.distance_km)+' km':''}${a.avg_hr?' · '+esc(a.avg_hr)+' bpm':''}</div></div>`).join('') : '<p class="text-sm text-slate-400 py-4">Ainda não há atividades importadas.</p>';
+    renderPlan(data.plan);
+  }
+  async function load() { try { render(await api('/api/fitness/dashboard',{method:'GET', headers:{}})); } catch(e) { toast(e.message); } }
+  document.getElementById('refresh-data').addEventListener('click',load);
+  document.getElementById('device-list').addEventListener('click',async(e)=>{ const btn=e.target.closest('[data-revoke]'); if(!btn)return; btn.disabled=true; try { await api(`/api/fitness/devices/${Number(btn.dataset.revoke)}/revoke`,{method:'POST',body:'{}'}); toast('Dispositivo revogado. As atividades importadas foram mantidas.'); await load(); } catch(err) { toast(err.message); btn.disabled=false; } });
+  document.getElementById('connect-device').addEventListener('click',()=>{ document.getElementById('pair-modal').classList.remove('hidden'); document.getElementById('pair-modal').classList.add('flex'); });
+  document.getElementById('close-pair').addEventListener('click',()=>{ document.getElementById('pair-modal').classList.add('hidden'); document.getElementById('pair-modal').classList.remove('flex'); });
+  document.getElementById('request-code').addEventListener('click',async()=>{ try { const r=await api('/api/fitness/pairing',{method:'POST',body:'{}'}); document.getElementById('pair-code').textContent=r.code; } catch(e) { toast(e.message); } });
+  document.getElementById('import-data').addEventListener('click',async()=>{ try { const p=JSON.parse(document.getElementById('import-json').value); const r=await api('/api/fitness/import',{method:'POST',body:JSON.stringify(p)}); toast(`Importação concluída: ${r.created} novos, ${r.updated} atualizados.`); document.getElementById('import-json').value=''; await load(); } catch(e) { toast(e instanceof SyntaxError ? 'JSON inválido. Revise o conteúdo antes de importar.' : e.message); } });
+  document.getElementById('generate-plan').addEventListener('click',async(e)=>{ const button=e.currentTarget; button.disabled=true; button.textContent='Gerando…'; try { const r=await api('/api/fitness/plan',{method:'POST',body:JSON.stringify({goal:document.getElementById('training-goal').value})}); renderPlan(r.plan); document.getElementById('plan-mode').textContent=r.local_ai?'IA local':'Plano local de contingência'; toast(r.local_ai?'Plano criado pelo agente local.':'Modelo local indisponível; plano conservador de contingência criado.'); } catch(err) { toast(err.message); } finally { button.disabled=false; button.textContent='Gerar'; } });
+  load();
+})();
+</script>
+{% endblock %}

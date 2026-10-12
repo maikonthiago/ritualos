@@ -790,3 +790,100 @@ class CompletedAction(db.Model):
     version_completed = db.Column(db.String(20)) # ideal, bad_day
     
     completed_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+# ==========================================
+# RITUALOS FITNESS / WEARABLE DATA
+# ==========================================
+
+class FitnessDevice(db.Model):
+    """Paired companion device. Provider OAuth credentials are never stored here."""
+    __tablename__ = 'fitness_devices'
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    device_id = db.Column(db.String(120), nullable=False, unique=True, index=True)
+    device_name = db.Column(db.String(120), nullable=False, default='Wearable')
+    platform = db.Column(db.String(40), nullable=False, default='generic')
+    token_hash = db.Column(db.String(64), nullable=False, unique=True)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    last_sync_at = db.Column(db.DateTime)
+
+
+class FitnessPairingCode(db.Model):
+    """Short-lived one-use code to pair a companion wearable client."""
+    __tablename__ = 'fitness_pairing_codes'
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    code = db.Column(db.String(8), nullable=False, unique=True, index=True)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class FitnessActivity(db.Model):
+    """Normalized activity and wellness sample. Values are user-owned and source-labelled."""
+    __tablename__ = 'fitness_activities'
+    __table_args__ = (db.UniqueConstraint('user_id', 'source', 'external_id', name='uq_fitness_activity_source_ref'),)
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    activity_date = db.Column(db.Date, nullable=False, index=True)
+    source = db.Column(db.String(40), nullable=False, default='manual')
+    external_id = db.Column(db.String(96), nullable=False)
+    device_name = db.Column(db.String(120))
+    activity_type = db.Column(db.String(40), nullable=False, default='wellness')
+    duration_minutes = db.Column(db.Float)
+    distance_km = db.Column(db.Float)
+    avg_hr = db.Column(db.Integer)
+    max_hr = db.Column(db.Integer)
+    resting_hr = db.Column(db.Integer)
+    baseline_resting_hr = db.Column(db.Integer)
+    hrv_ms = db.Column(db.Float)
+    baseline_hrv_ms = db.Column(db.Float)
+    sleep_hours = db.Column(db.Float)
+    steps = db.Column(db.Integer)
+    calories = db.Column(db.Float)
+    training_load = db.Column(db.Float)
+    recovery_score = db.Column(db.Integer)
+    stress_score = db.Column(db.Integer)
+    vo2max = db.Column(db.Float)
+    rpe = db.Column(db.Integer)
+    raw_data = db.Column(db.JSON)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'date': self.activity_date.isoformat() if self.activity_date else None,
+            'source': self.source,
+            'device_name': self.device_name,
+            'activity_type': self.activity_type,
+            'duration_minutes': self.duration_minutes,
+            'distance_km': self.distance_km,
+            'avg_hr': self.avg_hr,
+            'max_hr': self.max_hr,
+            'resting_hr': self.resting_hr,
+            'baseline_resting_hr': self.baseline_resting_hr,
+            'hrv_ms': self.hrv_ms,
+            'baseline_hrv_ms': self.baseline_hrv_ms,
+            'sleep_hours': self.sleep_hours,
+            'steps': self.steps,
+            'calories': self.calories,
+            'training_load': self.training_load,
+            'recovery_score': self.recovery_score,
+            'stress_score': self.stress_score,
+            'vo2max': self.vo2max,
+            'rpe': self.rpe,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class FitnessTrainingPlan(db.Model):
+    """Versioned user-specific locally generated training plan."""
+    __tablename__ = 'fitness_training_plans'
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    week_start = db.Column(db.Date, nullable=False, index=True)
+    plan_data = db.Column(db.Text, nullable=False)
+    generation_mode = db.Column(db.String(40), nullable=False, default='deterministic_fallback')
+    is_active = db.Column(db.Boolean, nullable=False, default=True, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
