@@ -3,7 +3,7 @@ from flask import Flask, render_template, request, jsonify, redirect, url_for, f
 from flask_mail import Mail, Message
 from threading import Thread
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
-from flask_jwt_extended import JWTManager, create_access_token, jwt_required, get_jwt_identity
+from flask_jwt_extended import JWTManager, create_access_token, decode_token, jwt_required, get_jwt_identity
 from flask_socketio import SocketIO, emit, join_room, leave_room
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
@@ -466,7 +466,7 @@ def forgot_password():
         if user:
             # Gerar token de reset (válido por 1 hora)
             expires = timedelta(hours=1)
-            reset_token = create_access_token(identity=user.id, expires_delta=expires, additional_claims={'type': 'reset'})
+            reset_token = create_access_token(identity=str(user.id), expires_delta=expires, additional_claims={'type': 'reset'})
             
             # Envio de Email Real
             reset_link = url_for('reset_password_token', token=reset_token, _external=True)
@@ -482,10 +482,8 @@ def forgot_password():
             send_email(user.email, "Recuperação de Senha - RitualOS", html_body)
 
             
-            flash('Se o email existir, enviamos um link para redefinir sua senha. (Cheque o console do servidor para o link simulado)', 'info')
-        else:
-             # Mesma mensagem para não vazar usuários
-             flash('Se o email existir, enviamos um link para redefinir sua senha.', 'info')
+        # Keep the response identical for known and unknown accounts.
+        flash('Se o email existir, enviamos um link para redefinir sua senha.', 'info')
              
         return redirect(url_for('login'))
         
@@ -495,8 +493,8 @@ def forgot_password():
 def reset_password_token(token):
     try:
         # Verificar token
-        decoded_token = jwt.decode(token, app.config['JWT_SECRET_KEY'], algorithms=["HS256"])
-        user_id = decoded_token['sub']
+        decoded_token = decode_token(token)
+        user_id = int(decoded_token['sub'])
         claim_type = decoded_token.get('type')
         
         if claim_type != 'reset':
