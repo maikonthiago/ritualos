@@ -8,7 +8,9 @@ A geração de plano tenta usar exclusivamente o Ollama local em `http://127.0.0
 
 A resposta do modelo é JSON e precisa passar validação semântica do servidor. O calendário é definido no servidor e a distribuição inicial é 3 cardio, 2 força, 1 recuperação e 1 descanso, com no máximo 2 sessões de qualidade. O agente considera atividades recentes, dados de recuperação disponíveis, objetivo informado e, quando presente, o check-in de humor do RitualOS. Se o modelo local estiver indisponível ou retornar um plano inválido, o sistema usa um plano determinístico conservador, identificado por `generation_mode=deterministic_fallback`.
 
-O indicador “Recuperação RitualOS” é um proxy explicável construído a partir dos campos disponíveis; não é diagnóstico nem equivale a um índice de fabricante. Sem dados suficientes o painel mostra “Dados insuficientes”. A orientação não substitui treinador ou profissional de saúde.
+O indicador “Recuperação RitualOS” é um proxy explicável construído a partir dos campos disponíveis; não é diagnóstico nem equivale a um índice de fabricante. Sem dados suficientes o painel mostra “Dados insuficientes”. O dashboard exibe a origem e a data disponíveis para os sinais recentes. A orientação não substitui treinador ou profissional de saúde.
+
+Cada plano apresenta os fatos de contexto e proveniência disponíveis, sem expor raciocínio interno do modelo. Após uma sessão não-rest do plano, o usuário pode registrar um autorrelato (mais fácil, como planejado, mais difícil ou não realizado). Só são guardados estado, usuário, plano e data; não há campo de texto clínico. O feedback é restrito ao plano/usuário, é corrigível e não altera o plano existente. Dois ou mais relatos de sessões concluídas como mais difíceis orientam uma versão futura conservadora, apenas quando o usuário solicitar nova geração. Isso não é avaliação médica.
 
 ## Importação e protocolo de dispositivo
 
@@ -25,6 +27,7 @@ Um cliente companion pode pedir código temporário pelo endpoint autenticado `P
 | `GET` | `/api/fitness/dashboard` | Métricas, dispositivos e atividades do usuário atual |
 | `POST` | `/api/fitness/import` | Importação normalizada JSON |
 | `POST` | `/api/fitness/plan` | Gerar ou obter plano semanal com objetivo opcional |
+| `POST` | `/api/fitness/plan/feedback` | Registrar ou corrigir feedback de uma sessão do plano autenticado |
 | `POST` | `/api/fitness/pairing` | Emitir código de pareamento de curta duração |
 | `POST` | `/api/fitness/devices/{id}/revoke` | Revogar dispositivo do próprio usuário |
 | `POST` | `/api/fitness/pairing/confirm` | Concluir pareamento usando código temporário |
@@ -35,3 +38,5 @@ Um cliente companion pode pedir código temporário pelo endpoint autenticado `P
 | `POST` | `/api/fitness/strava/disconnect` | Revogar autorização e apagar qualquer registro legado local |
 
 Dados biométricos são limitados ao `user_id` e às rotas autenticadas. Tokens OAuth são cifrados pelo servidor. Os identificadores externos de fontes importadas são hash para deduplicação; dados Strava são retornados sem cache persistente, em painel próprio, e nunca participam de tendências ou planos. O expurgo diário de sete dias também remove registros legados eventualmente presentes.
+
+A tabela `fitness_plan_feedback` armazena somente autorrelatos categóricos, com unicidade por usuário/plano/data. A inicialização existente usa `db.create_all()` e cria essa tabela ausente sem alterar as demais tabelas. O resumo de adaptação usa feedback do mesmo usuário nos últimos 28 dias, conta no máximo um relato por data (o mais recente) e nunca lê registros Strava. Um job diário remove relatos fora da janela; os planos preservados não são modificados.

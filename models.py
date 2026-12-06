@@ -902,3 +902,15 @@ class FitnessTrainingPlan(db.Model):
     generation_mode = db.Column(db.String(40), nullable=False, default='deterministic_fallback')
     is_active = db.Column(db.Boolean, nullable=False, default=True, index=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class FitnessPlanFeedback(db.Model):
+    """Minimal user-owned post-session feedback; no free-form health notes."""
+    __tablename__ = 'fitness_plan_feedback'
+    __table_args__ = (db.UniqueConstraint('user_id', 'plan_id', 'session_date', name='uq_fitness_feedback_user_plan_day'),)
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    plan_id = db.Column(db.Integer, db.ForeignKey('fitness_training_plans.id'), nullable=False, index=True)
+    session_date = db.Column(db.Date, nullable=False, index=True)
+    response = db.Column(db.String(32), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)

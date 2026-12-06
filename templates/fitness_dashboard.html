@@ -12,10 +12,10 @@
   </header>
 
   <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6" aria-label="Resumo de hoje">
-    <article class="rounded-2xl border border-slate-200 bg-white p-5"><p class="text-sm text-slate-500">Recuperação RitualOS</p><p id="recovery-score" class="text-3xl font-semibold mt-2">—</p><p id="recovery-label" class="text-xs text-slate-500 mt-2">Aguardando dados</p></article>
-    <article class="rounded-2xl border border-slate-200 bg-white p-5"><p class="text-sm text-slate-500">Sono recente</p><p id="sleep-value" class="text-3xl font-semibold mt-2">—</p><p class="text-xs text-slate-500 mt-2">Horas informadas pelo sensor</p></article>
-    <article class="rounded-2xl border border-slate-200 bg-white p-5"><p class="text-sm text-slate-500">FC em repouso</p><p id="rhr-value" class="text-3xl font-semibold mt-2">—</p><p class="text-xs text-slate-500 mt-2">bpm · último registro</p></article>
-    <article class="rounded-2xl border border-slate-200 bg-white p-5"><p class="text-sm text-slate-500">HRV</p><p id="hrv-value" class="text-3xl font-semibold mt-2">—</p><p class="text-xs text-slate-500 mt-2">ms · compare com sua tendência</p></article>
+    <article class="rounded-2xl border border-slate-200 bg-white p-5"><p class="text-sm text-slate-500">Recuperação RitualOS</p><p id="recovery-score" class="text-3xl font-semibold mt-2">—</p><p id="recovery-label" class="text-xs text-slate-500 mt-2">Aguardando dados</p><p id="recovery-provenance" class="text-xs text-slate-400 mt-2">Sem registro</p></article>
+    <article class="rounded-2xl border border-slate-200 bg-white p-5"><p class="text-sm text-slate-500">Sono recente</p><p id="sleep-value" class="text-3xl font-semibold mt-2">—</p><p class="text-xs text-slate-500 mt-2">Horas informadas pelo sensor</p><p id="sleep-provenance" class="text-xs text-slate-400 mt-2">Sem registro</p></article>
+    <article class="rounded-2xl border border-slate-200 bg-white p-5"><p class="text-sm text-slate-500">FC em repouso</p><p id="rhr-value" class="text-3xl font-semibold mt-2">—</p><p class="text-xs text-slate-500 mt-2">bpm · último registro</p><p id="rhr-provenance" class="text-xs text-slate-400 mt-2">Sem registro</p></article>
+    <article class="rounded-2xl border border-slate-200 bg-white p-5"><p class="text-sm text-slate-500">HRV</p><p id="hrv-value" class="text-3xl font-semibold mt-2">—</p><p class="text-xs text-slate-500 mt-2">ms · compare com sua tendência</p><p id="hrv-provenance" class="text-xs text-slate-400 mt-2">Sem registro</p></article>
   </section>
 
   <section class="grid lg:grid-cols-[1.2fr_.8fr] gap-5 mb-6">
@@ -34,7 +34,7 @@
       <div class="flex items-start justify-between gap-3"><div><h2 class="text-lg font-semibold">Plano da semana</h2><p class="text-sm text-slate-500 mt-1">Criado com IA local quando disponível.</p></div><span id="plan-mode" class="text-xs text-slate-500"></span></div>
       <label for="training-goal" class="block text-xs text-slate-500 mt-5 mb-1">Seu objetivo</label>
       <div class="flex gap-2"><input id="training-goal" value="Condicionamento geral" maxlength="240" class="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm"><button id="generate-plan" class="rounded-xl bg-slate-900 px-4 py-2 text-white text-sm hover:bg-slate-700">Gerar</button></div>
-      <div id="plan-list" class="mt-5 space-y-2 text-sm"><p class="text-slate-400">Gere um plano para ver sua semana aqui.</p></div>
+      <div id="plan-list" class="mt-5 space-y-2 text-sm" aria-live="polite" aria-busy="false"><p class="text-slate-400">Gere um plano para ver sua semana aqui.</p></div>
     </article>
   </section>
 
@@ -101,14 +101,21 @@
     return result;
   }
   const fmt = (value, unit='') => value === null || value === undefined || value === '' ? '—' : `${value}${unit}`;
-  function renderPlan(plan) {
+  function renderPlan(plan, today) {
     const list = document.getElementById('plan-list');
     const mode = document.getElementById('plan-mode');
     if (!plan) { list.innerHTML = '<p class="text-slate-400">Gere um plano para ver sua semana aqui.</p>'; mode.textContent=''; return; }
     mode.textContent = plan.generation_mode === 'local_ollama' ? 'IA local' : 'Plano local de contingência';
-    const days=(plan.days || []).map(day => `<div class="flex items-start gap-3 rounded-xl bg-slate-50 p-3"><span class="w-16 shrink-0 text-xs font-semibold text-teal-900">${esc(day.weekday)}</span><div class="min-w-0"><p class="font-medium">${esc(day.name)} <span class="font-normal text-slate-500">· ${Number(day.duration_minutes)||0} min</span></p><p class="text-xs text-slate-500 mt-1">${esc(day.intensity)} — ${esc(day.details)}</p></div></div>`).join('');
+    const statusLabels={completed_easy:'Mais fácil',completed_as_planned:'Como planejado',completed_hard:'Mais difícil',skipped:'Não realizado'};
+    const days=(plan.days || []).map(day => {
+      const prior=(plan.feedback||{})[day.date]||'';
+      const editable=day.date<=today && day.session_role!=='rest';
+      const feedbackControl=day.session_role==='rest'?'':`<div class="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-2"><label class="sr-only" for="feedback-${esc(day.date)}">Feedback da sessão de ${esc(day.weekday)}</label><select id="feedback-${esc(day.date)}" data-session-feedback class="min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs" ${editable?'':'disabled'}><option value="">Como foi?</option><option value="completed_easy" ${prior==='completed_easy'?'selected':''}>Mais fácil que o esperado</option><option value="completed_as_planned" ${prior==='completed_as_planned'?'selected':''}>Como planejado</option><option value="completed_hard" ${prior==='completed_hard'?'selected':''}>Mais difícil que o esperado</option><option value="skipped" ${prior==='skipped'?'selected':''}>Não realizado</option></select><button type="button" data-save-feedback="${esc(day.date)}" data-plan-id="${Number(plan.plan_id)||0}" class="rounded-lg border border-teal-800 px-3 py-1.5 text-xs text-teal-900 hover:bg-teal-50" ${editable?'':'disabled'}>Salvar</button><span class="text-xs text-slate-500">${prior?`Salvo: ${statusLabels[prior]||'feedback'}`:editable?'Autorrelato opcional':'Disponível na data da sessão'}</span></div>`;
+      return `<div class="rounded-xl bg-slate-50 p-3"><div class="flex items-start gap-3"><span class="w-16 shrink-0 text-xs font-semibold text-teal-900">${esc(day.weekday)}</span><div class="min-w-0"><p class="font-medium">${esc(day.name)} <span class="font-normal text-slate-500">· ${Number(day.duration_minutes)||0} min</span></p><p class="text-xs text-slate-500 mt-1">${esc(day.intensity)} — ${esc(day.details)}</p></div></div>${feedbackControl}</div>`;
+    }).join('');
     const notes=(plan.safety_notes||[]).map(note=>`<li>${esc(note)}</li>`).join('');
-    list.innerHTML=`<div class="rounded-xl border border-teal-100 bg-teal-50/60 p-3"><p class="font-medium">${esc(plan.title||'Plano RitualOS')}</p><p class="mt-1 text-xs text-slate-600">${esc(plan.summary||'')}</p></div>${days}<ul class="list-disc pl-5 pt-2 text-xs text-slate-500 space-y-1">${notes}</ul>`;
+    const basis=(plan.adaptation?.basis||[]).map(item=>`<li>${esc(item)}</li>`).join('');
+    list.innerHTML=`<div class="rounded-xl border border-teal-100 bg-teal-50/60 p-3"><p class="font-medium">${esc(plan.title||'Plano RitualOS')}</p><p class="mt-1 text-xs text-slate-600">${esc(plan.summary||'')}</p></div><section class="rounded-xl border border-slate-200 p-3" aria-label="Dados considerados no plano"><p class="font-medium text-xs">O que entrou no contexto <span class="font-normal text-slate-500">· confiança ${esc(plan.adaptation?.confidence||'limitada')}</span></p><ul class="mt-2 list-disc pl-5 text-xs text-slate-600 space-y-1">${basis}</ul><p class="mt-2 text-xs text-slate-500">${esc(plan.adaptation?.disclaimer||'Revise o plano antes de segui-lo.')}</p></section>${days}<ul class="list-disc pl-5 pt-2 text-xs text-slate-500 space-y-1">${notes}</ul><p class="text-xs text-slate-500">O feedback é opcional e não muda este plano. Será considerado somente se você gerar uma nova versão.</p>`;
   }
   function esc(s) { const el=document.createElement('span'); el.textContent=s ?? ''; return el.innerHTML; }
   function renderStravaActivities(items) {
@@ -122,6 +129,10 @@
     document.getElementById('sleep-value').textContent = fmt(m.sleep_hours, ' h');
     document.getElementById('rhr-value').textContent = fmt(m.resting_hr, ' bpm');
     document.getElementById('hrv-value').textContent = fmt(m.hrv_ms, ' ms');
+    const provenance=m.provenance||{};
+    const origin=provenance.source?`Origem: ${provenance.source}${provenance.device_name?' · '+provenance.device_name:''}${provenance.date?' · '+provenance.date:''}`:'Sem dado recente';
+    document.getElementById('recovery-provenance').textContent=m.recovery_score===null||m.recovery_score===undefined?'Sem sinal suficiente':`${m.recovery_origin==='provider'?'Informado pela fonte':'Estimativa RitualOS'}${provenance.date?' · '+provenance.date:''}`;
+    for (const [id,key] of [['sleep-provenance','sleep_hours'],['rhr-provenance','resting_hr'],['hrv-provenance','hrv_ms']]) document.getElementById(id).textContent=m[key]===null||m[key]===undefined?'Sem registro':origin;
     document.getElementById('sessions-count').textContent = fmt(s.sessions_7d);
     document.getElementById('minutes-count').textContent = fmt(s.minutes_7d);
     document.getElementById('distance-count').textContent = fmt(s.distance_km_7d, ' km');
@@ -147,11 +158,12 @@
     document.getElementById('strava-private-option').classList.toggle('hidden',!strava.configured || Boolean(strava.connected));
     status.textContent=!strava.configured?'Conexão ainda não ativada pelo administrador.':strava.connected?`Conta conectada${strava.last_sync_at?' · última sincronização '+strava.last_sync_at.replace('T',' ').slice(0,16)+' UTC':''}.`:'Ainda não conectado. Você será enviado ao consentimento oficial da Strava.';
     renderStravaActivities(data.strava_activities||[]);
-    renderPlan(data.plan);
+    renderPlan(data.plan, data.today||new Date().toISOString().slice(0,10));
   }
   async function load() { try { render(await api('/api/fitness/dashboard',{method:'GET', headers:{}})); } catch(e) { toast(e.message); } }
   document.getElementById('refresh-data').addEventListener('click',load);
   document.getElementById('device-list').addEventListener('click',async(e)=>{ const btn=e.target.closest('[data-revoke]'); if(!btn)return; btn.disabled=true; try { await api(`/api/fitness/devices/${Number(btn.dataset.revoke)}/revoke`,{method:'POST',body:'{}'}); toast('Dispositivo revogado. As atividades importadas foram mantidas.'); await load(); } catch(err) { toast(err.message); btn.disabled=false; } });
+  document.getElementById('plan-list').addEventListener('click',async(e)=>{ const btn=e.target.closest('[data-save-feedback]'); if(!btn)return; const select=btn.parentElement.querySelector('[data-session-feedback]'); if(!select?.value){toast('Escolha uma opção antes de salvar.');return;} btn.disabled=true; try { const result=await api('/api/fitness/plan/feedback',{method:'POST',body:JSON.stringify({plan_id:Number(btn.dataset.planId),session_date:btn.dataset.saveFeedback,response:select.value})}); toast(result.message); await load(); } catch(err){toast(err.message);btn.disabled=false;} });
   document.getElementById('connect-device').addEventListener('click',()=>{ document.getElementById('pair-modal').classList.remove('hidden'); document.getElementById('pair-modal').classList.add('flex'); });
   document.getElementById('close-pair').addEventListener('click',()=>{ document.getElementById('pair-modal').classList.add('hidden'); document.getElementById('pair-modal').classList.remove('flex'); });
   document.getElementById('request-code').addEventListener('click',async()=>{ try { const r=await api('/api/fitness/pairing',{method:'POST',body:'{}'}); document.getElementById('pair-code').textContent=r.code; } catch(e) { toast(e.message); } });
@@ -175,7 +187,7 @@
     catch(err){toast(err.message);}
     finally{button.disabled=false;}
   });
-  document.getElementById('generate-plan').addEventListener('click',async(e)=>{ const button=e.currentTarget; button.disabled=true; button.textContent='Gerando…'; try { const r=await api('/api/fitness/plan',{method:'POST',body:JSON.stringify({goal:document.getElementById('training-goal').value})}); renderPlan(r.plan); document.getElementById('plan-mode').textContent=r.local_ai?'IA local':'Plano local de contingência'; toast(r.local_ai?'Plano criado pelo agente local.':'Modelo local indisponível; plano conservador de contingência criado.'); } catch(err) { toast(err.message); } finally { button.disabled=false; button.textContent='Gerar'; } });
+  document.getElementById('generate-plan').addEventListener('click',async(e)=>{ const button=e.currentTarget, list=document.getElementById('plan-list'); button.disabled=true; button.setAttribute('aria-busy','true'); list.setAttribute('aria-busy','true'); button.textContent='Gerando…'; try { const r=await api('/api/fitness/plan',{method:'POST',body:JSON.stringify({goal:document.getElementById('training-goal').value,force:true})}); renderPlan(r.plan,r.today); document.getElementById('plan-mode').textContent=r.local_ai?'IA local':'Plano local de contingência'; toast(r.local_ai?'Plano criado pelo agente local.':'Modelo local indisponível; plano conservador de contingência criado.'); } catch(err) { toast(err.message); } finally { button.disabled=false; button.removeAttribute('aria-busy'); list.setAttribute('aria-busy','false'); button.textContent='Gerar'; } });
   load();
 })();
 </script>

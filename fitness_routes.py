@@ -17,7 +17,7 @@ from flask import current_app, flash, jsonify, redirect, render_template, reques
 from flask_login import current_user, login_required
 
 from fitness_service import FitnessService
-from models import FitnessActivity, FitnessDevice, FitnessOAuthConnection, FitnessPairingCode, db
+from models import FitnessActivity, FitnessDevice, FitnessOAuthConnection, FitnessPairingCode, FitnessPlanFeedback, FitnessTrainingPlan, db
 
 ALLOWED_SOURCES = {"manual", "apple_health", "health_connect", "garmin", "amazfit", "xiaomi", "watch"}
 MANUAL_IMPORT_SOURCES = ALLOWED_SOURCES
@@ -359,7 +359,59 @@ def register_fitness_routes(app, limiter, csrf):
             db.session.rollback()
             app.logger.exception("Fitness plan generation failed")
             return jsonify({"error": "Não foi possível gerar o plano."}), 500
-        return jsonify({"status": "ok", "plan": plan, "local_ai": plan.get("generation_mode") == "local_ollama"})
+        saved_plan = FitnessService.current_plan(current_user.id) or plan
+        return jsonify({"status": "ok", "plan": saved_plan, "today": date.today().isoformat(),
+                        "local_ai": plan.get("generation_mode") == "local_ollama"})
+
+    @app.route('/api/fitness/plan/feedback', methods=['POST'])
+    @login_required
+    @limiter.limit('30 per hour')
+    def fitness_plan_feedback():
+        data = request.get_json(silent=True) or {}
+        try:
+            plan_id = int(data.get('plan_id'))
+            session_date = date.fromisoformat(str(data.get('session_date') or ''))
+        except (TypeError, ValueError):
+            return jsonify({"error": "Plano ou data da sessão inválidos."}), 400
+        if not 1 <= plan_id <= 2**63 - 1:
+            return jsonify({"error": "Plano ou data da sessão inválidos."}), 400
+        response_value = str(data.get('response') or '')
+        if response_value not in FitnessService.FEEDBACK_LABELS:
+            return jsonify({"error": "Escolha uma opção de feedback válida."}), 400
+        if session_date > date.today():
+            return jsonify({"error": "O feedback fica disponível na data da sessão ou depois dela."}), 400
+        plan_row = FitnessTrainingPlan.query.filter_by(id=plan_id, user_id=current_user.id).first()
+        if not plan_row:
+            return jsonify({"error": "Plano não encontrado para esta conta."}), 404
+        try:
+            plan_data = json.loads(plan_row.plan_data)
+        except (TypeError, ValueError):
+            return jsonify({"error": "O plano não pode ser validado para receber feedback."}), 409
+        if not isinstance(plan_data, dict) or not isinstance(plan_data.get('days'), list):
+            return jsonify({"error": "O plano não pode ser validado para receber feedback."}), 409
+        planned_day = next((day for day in plan_data['days']
+                            if isinstance(day, dict) and day.get('date') == session_date.isoformat()), None)
+        if not planned_day:
+            return jsonify({"error": "A data não pertence a uma sessão deste plano."}), 400
+        if planned_day.get('session_role') == 'rest':
+            return jsonify({"error": "Dia de descanso não recebe feedback de sessão."}), 400
+        row = FitnessPlanFeedback.query.filter_by(
+            user_id=current_user.id, plan_id=plan_id, session_date=session_date,
+        ).first()
+        if row:
+            row.response = response_value
+            row.created_at = datetime.utcnow()
+        else:
+            db.session.add(FitnessPlanFeedback(
+                user_id=current_user.id, plan_id=plan_id,
+                session_date=session_date, response=response_value,
+            ))
+        db.session.commit()
+        return jsonify({
+            "status": "ok", "session_date": session_date.isoformat(),
+            "response": response_value, "label": FitnessService.FEEDBACK_LABELS[response_value],
+            "message": "Feedback salvo. Ele só será considerado na próxima geração de plano.",
+        })
 
     @app.route('/api/fitness/pairing', methods=['POST'])
     @login_required

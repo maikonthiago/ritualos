@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 
 import requests
 
-from models import DailyLog, FitnessActivity, FitnessTrainingPlan, db
+from models import DailyLog, FitnessActivity, FitnessPlanFeedback, FitnessTrainingPlan, db
 
 
 class FitnessPlanError(ValueError):
@@ -25,6 +25,84 @@ class FitnessPlanError(ValueError):
 class FitnessService:
     QUALITY_TYPES = {"interval", "tempo", "fartlek"}
     RUN_TYPES = {"easy", "recovery", "interval", "tempo", "fartlek", "long_run"}
+    FEEDBACK_LABELS = {
+        "completed_easy": "Concluído — mais fácil que o esperado",
+        "completed_as_planned": "Concluído — como planejado",
+        "completed_hard": "Concluído — mais difícil que o esperado",
+        "skipped": "Não realizado",
+    }
+
+    @classmethod
+    def feedback_summary(cls, user_id: int, since: date | None = None) -> dict[str, int]:
+        since = since or (date.today() - timedelta(days=28))
+        rows = FitnessPlanFeedback.query.filter(
+            FitnessPlanFeedback.user_id == user_id,
+            FitnessPlanFeedback.session_date >= since,
+            FitnessPlanFeedback.session_date <= date.today(),
+        ).order_by(FitnessPlanFeedback.created_at.desc(), FitnessPlanFeedback.id.desc()).all()
+        # A user may rate the same calendar session on multiple versions of a plan.
+        # Count only the latest report for that date so duplicate plans cannot trip the threshold.
+        latest_by_date = {}
+        for row in rows:
+            latest_by_date.setdefault(row.session_date, row.response)
+        return {
+            "reported_sessions": len(latest_by_date),
+            "hard_sessions": sum(response == "completed_hard" for response in latest_by_date.values()),
+            "easy_sessions": sum(response == "completed_easy" for response in latest_by_date.values()),
+            "skipped_sessions": sum(response == "skipped" for response in latest_by_date.values()),
+        }
+
+    @staticmethod
+    def purge_expired_feedback(keep_days: int = 28) -> int:
+        """Delete categorical feedback outside the adaptation window."""
+        cutoff = date.today() - timedelta(days=keep_days)
+        deleted = FitnessPlanFeedback.query.filter(FitnessPlanFeedback.session_date < cutoff).delete(synchronize_session=False)
+        db.session.commit()
+        return deleted
+
+    @classmethod
+    def feedback_for_plan(cls, user_id: int, plan_id: int) -> dict[str, str]:
+        rows = FitnessPlanFeedback.query.filter_by(user_id=user_id, plan_id=plan_id).all()
+        return {row.session_date.isoformat(): row.response for row in rows}
+
+    @classmethod
+    def adaptation_summary(cls, context: dict[str, Any]) -> dict[str, Any]:
+        """Explain factual inputs used, never expose hidden model reasoning."""
+        today = date.today()
+        week = [item for item in context.get("activities_28d", [])
+                if date.fromisoformat(item["date"]) >= today - timedelta(days=6)]
+        metrics = context.get("metrics") or {}
+        rituals = context.get("ritual_context") or {}
+        feedback = context.get("feedback") or {}
+        reasons = []
+        if week:
+            reasons.append(f"{len(week)} atividades registradas nos últimos 7 dias, excluindo Strava.")
+        else:
+            reasons.append("Sem atividades não-Strava registradas nos últimos 7 dias.")
+        provenance = metrics.get("provenance") or {}
+        if metrics.get("recovery_score") is not None:
+            origin = "informado pela fonte" if metrics.get("recovery_origin") == "provider" else "estimativa orientativa do RitualOS"
+            when = provenance.get("date")
+            source = provenance.get("source")
+            detail = f" ({source}" if source else ""
+            detail += f", {when}" if when else ""
+            detail += ")" if detail else ""
+            reasons.append(f"Indicador de recuperação {metrics['recovery_score']}% — {origin}{detail}.")
+        else:
+            reasons.append("Sem sinal recente suficiente para estimar recuperação.")
+        if rituals.get("mood"):
+            mood = "dia difícil" if rituals["mood"] == "hard" else "check-in normal"
+            reasons.append(f"Check-in de hoje: {mood}.")
+        if feedback.get("reported_sessions"):
+            reasons.append(f"Feedback recente: {feedback['reported_sessions']} sessões; {feedback['hard_sessions']} relatadas como mais difíceis que o esperado.")
+        if feedback.get("hard_sessions", 0) >= 2:
+            reasons.append("Dois ou mais relatos difíceis orientam uma nova versão mais conservadora; o feedback não altera planos existentes.")
+        confidence = "limitada" if len(week) < 3 or metrics.get("recovery_score") is None else "moderada"
+        return {
+            "basis": reasons,
+            "confidence": confidence,
+            "disclaimer": "São sinais e autorrelatos do seu histórico, não diagnóstico nem explicação interna da IA. Revise o plano antes de segui-lo.",
+        }
 
     @staticmethod
     def activity_payload(activity: FitnessActivity) -> dict[str, Any]:
@@ -74,6 +152,7 @@ class FitnessService:
             FitnessActivity.source != "strava",
         ).order_by(FitnessActivity.activity_date.desc(), FitnessActivity.id.desc()).first()
         metrics = latest.to_dict() if latest else {}
+        recovery_was_reported = metrics.get("recovery_score") is not None
         daily_log = DailyLog.query.filter_by(user_id=user_id, date=today).first()
         ritual_context = {
             "mood": daily_log.mood if daily_log else None,
@@ -82,6 +161,13 @@ class FitnessService:
         recovery = metrics.get("recovery_score")
         if recovery is None:
             recovery = cls.estimate_recovery(metrics, load_7, load_prior)
+        metrics["recovery_origin"] = "provider" if recovery_was_reported else ("ritualos_estimate" if recovery is not None else None)
+        metrics["provenance"] = ({
+            "source": latest.source,
+            "device_name": latest.device_name,
+            "date": latest.activity_date.isoformat() if latest.activity_date else None,
+            "received_at": latest.created_at.isoformat() if latest.created_at else None,
+        } if latest else None)
         status = ("Dados insuficientes" if recovery is None else
                   "Pronto para construir" if recovery >= 70 else
                   "Priorize recuperação" if recovery < 45 else "Mantenha o equilíbrio")
@@ -143,6 +229,7 @@ class FitnessService:
             "summary": dash["summary"],
             "metrics": dash["metrics"],
             "ritual_context": dash["ritual_context"],
+            "feedback": cls.feedback_summary(user_id),
             "objective": "condicionamento geral e consistência; solicitar objetivo específico ao usuário",
         }
 
@@ -153,7 +240,9 @@ class FitnessService:
         recent = context.get("activities_28d") or []
         sessions = len([a for a in recent if date.fromisoformat(a["date"]) >= date.today() - timedelta(days=7)])
         mood = (context.get("ritual_context") or {}).get("mood")
-        conservative = recovery < 50 or sessions >= 6 or mood == "hard"
+        feedback = context.get("feedback") or {}
+        repeated_hard_feedback = feedback.get("hard_sessions", 0) >= 2
+        conservative = recovery < 50 or sessions >= 6 or mood == "hard" or repeated_hard_feedback
         run_duration = 25 if conservative else 35
         strength_duration = 20 if conservative else 30
         days = [
@@ -193,7 +282,7 @@ class FitnessService:
 Crie uma semana de 7 dias com exatamente 3 sessões cardio, 2 sessões de força, 1 bloco recovery e 1 dia rest. No máximo 2 sessões de qualidade. Mantenha datas relativas ao início da semana {context['week_start']}.
 Objetivo declarado: {goal[:240]}. Contexto recente: {json.dumps(context, ensure_ascii=False)[:6000]}.
 Responda APENAS JSON com: title, summary, phase (base|building|recovery), safety_notes (array), days (array com exatamente 7 objetos, cada um contendo weekday, type, session_role, name, duration_minutes, intensity, details). type deve ser easy|recovery|interval|tempo|fartlek|long_run|strength|rest e role cardio|strength|recovery|rest.
-Regras: progresso conservador, RPE 1-10, força com séries/repetições ou dose explícita, aquecimento/desaquecimento quando aplicável; dor, doença, lesão ou sinais de alerta não devem ser tratados como diagnóstico. Não prescreva carga máxima nem treino até falha."""
+Regras: progresso conservador, RPE 1-10, força com séries/repetições ou dose explícita, aquecimento/desaquecimento quando aplicável; dor, doença, lesão ou sinais de alerta não devem ser tratados como diagnóstico. Não prescreva carga máxima nem treino até falha. Se o contexto trouxer dois ou mais relatos de sessão concluída como 'mais difícil que o esperado', mantenha recuperação e monte uma nova semana mais conservadora. Relatos são autorrelato. Não exponha raciocínio interno: o servidor apresenta separadamente os fatos de contexto usados."""
         try:
             response = requests.post(endpoint, json={
                 "model": model, "prompt": prompt, "stream": False,
@@ -282,7 +371,15 @@ Regras: progresso conservador, RPE 1-10, força com séries/repetições ou dose
         context = cls.context(user_id)
         context["objective"] = goal[:240]
         context["week_start"] = week_start.isoformat()
-        candidate = cls._call_local_model(context, goal)
+        model_context = dict(context)
+        feedback = context.get("feedback") or {}
+        if feedback.get("hard_sessions", 0) < 2:
+            # Keep sub-threshold feedback out of model input rather than relying on prompt compliance.
+            model_context["feedback"] = {
+                "reported_sessions": 0, "hard_sessions": 0,
+                "easy_sessions": 0, "skipped_sessions": 0,
+            }
+        candidate = cls._call_local_model(model_context, goal)
         if candidate is None:
             candidate = cls.fallback_plan(context, week_start)
             candidate["goal"] = goal[:240]
@@ -292,6 +389,7 @@ Regras: progresso conservador, RPE 1-10, força com séries/repetições ou dose
             plan = cls.validate_plan(cls.fallback_plan(context, week_start), week_start)
             plan["goal"] = goal[:240]
             plan["generation_mode"] = "deterministic_fallback"
+        plan["adaptation"] = cls.adaptation_summary(context)
         FitnessTrainingPlan.query.filter_by(user_id=user_id, is_active=True).update({"is_active": False})
         db.session.add(FitnessTrainingPlan(
             user_id=user_id, week_start=week_start, plan_data=json.dumps(plan, ensure_ascii=False),
@@ -306,6 +404,9 @@ Regras: progresso conservador, RPE 1-10, força com séries/repetições ou dose
         if not row:
             return None
         try:
-            return json.loads(row.plan_data)
+            plan = json.loads(row.plan_data)
+            plan["plan_id"] = row.id
+            plan["feedback"] = FitnessService.feedback_for_plan(user_id, row.id)
+            return plan
         except (TypeError, ValueError):
             return None

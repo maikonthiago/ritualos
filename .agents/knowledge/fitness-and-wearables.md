@@ -22,7 +22,7 @@ Não importar para este módulo registros pessoais, anamnese, avaliações indiv
 - Atribuir datas e validar estrutura no servidor, não delegar o calendário ao modelo.
 - Preferir inferência local Ollama (`TRAINING_AGENT_URL`, padrão `http://127.0.0.1:11434/api/generate`; modelo padrão `qwen2.5:1.5b`) com resposta estruturada, timeout e validação semântica.
 - Modelo indisponível ou resposta inválida: usar plano determinístico conservador, identificando `generation_mode=deterministic_fallback`. Não chamar IA externa paga neste fluxo.
-- Limitar sessões intensas, progredir gradualmente, manter descanso e explicitar dose/intensidade. Feedback pós-sessão poderá futuramente adaptar o plano, sem bloquear o registro da atividade.
+- Limitar sessões intensas, progredir gradualmente, manter descanso e explicitar dose/intensidade. Feedback pós-sessão é autorrelato e poderá orientar apenas uma nova geração futura, sem alterar retroativamente planos nem bloquear o registro da atividade.
 
 ## Segurança e limites
 
@@ -34,3 +34,11 @@ Não importar para este módulo registros pessoais, anamnese, avaliações indiv
 ## Interface
 
 Criar uma experiência original para Ritmos e Rituais, com métricas legíveis e explicação de proveniência. Usar Bevel/Whoop apenas como referência funcional de consolidação e tendências; não copiar identidade, layout, cores, hierarquia, iconografia ou apresentação distintiva de terceiros.
+
+## Engenharia, interface e segurança
+
+- Dividir mudanças em incrementos pequenos e reversíveis; reutilizar dependências e padrões existentes. Critérios de aceite descrevem comportamento observável e estados de carregamento, vazio, erro e sucesso. Preservar validação, acessibilidade, autorização por usuário e tratamento de falhas ao simplificar.
+- Cobrir o fluxo de usuário com testes proporcionais: autorização, dados ausentes/inválidos, falhas e isolamento entre usuários. Revisar o diff completo contra os critérios e registrar o que não foi testado.
+- Revisão visual usa conteúdo sintético em telas estreitas e largas; confere hierarquia, legibilidade, contraste, foco/teclado, alvos e estados. Nunca usar dados reais de saúde em capturas ou ferramentas de auditoria.
+- Auditoria estática de segurança é somente leitura. Não executar o app, comandos do alvo, builds, testes, hooks, payloads ou integrações. Um achado requer evidência de entrada, autorização/limite, recurso e consequência; registrar confiança e lacunas, sem chamar suspeita de vulnerabilidade confirmada.
+- Contexto de IA contém somente dados necessários do usuário autenticado, preservando proveniência. Strava é exceção absoluta: não inserir atividades ou derivados em contexto, prompt, agregação ou plano.

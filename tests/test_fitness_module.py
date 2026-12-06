@@ -12,7 +12,7 @@ os.environ.setdefault('TRAINING_AGENT_URL', 'https://example.invalid/api/generat
 
 from app import app, db  # noqa: E402
 from fitness_service import FitnessService  # noqa: E402
-from models import DailyLog, FitnessActivity, FitnessDevice, FitnessOAuthConnection, FitnessTrainingPlan, User  # noqa: E402
+from models import DailyLog, FitnessActivity, FitnessDevice, FitnessOAuthConnection, FitnessPlanFeedback, FitnessTrainingPlan, User  # noqa: E402
 
 
 class FitnessModuleTests(unittest.TestCase):
@@ -72,6 +72,22 @@ class FitnessModuleTests(unittest.TestCase):
         self.assertEqual(roles.count('rest'), 1)
         self.assertEqual(FitnessTrainingPlan.query.filter_by(user_id=self.user.id, is_active=True).count(), 1)
 
+    def test_single_hard_report_is_not_sent_to_local_model(self):
+        original = FitnessService.generate_plan(self.user.id, 'Condicionamento geral', force=True)
+        plan_id = FitnessService.current_plan(self.user.id)['plan_id']
+        session = next(day for day in original['days']
+                       if day['session_role'] != 'rest' and day['date'] <= date.today().isoformat())
+        db.session.add(FitnessPlanFeedback(
+            user_id=self.user.id, plan_id=plan_id,
+            session_date=date.fromisoformat(session['date']), response='completed_hard',
+        ))
+        db.session.commit()
+        with patch.object(FitnessService, '_call_local_model', return_value=None) as local_model:
+            new_plan = FitnessService.generate_plan(self.user.id, 'Condicionamento geral', force=True)
+        sent_context = local_model.call_args.args[0]
+        self.assertEqual(sent_context['feedback']['hard_sessions'], 0)
+        self.assertFalse(any('nova versão mais conservadora' in item for item in new_plan['adaptation']['basis']))
+
     def test_dashboard_combines_existing_ritual_context_without_fabricating_readiness(self):
         dashboard = self.client.get('/fitness')
         self.assertEqual(dashboard.status_code, 200)
@@ -84,6 +100,110 @@ class FitnessModuleTests(unittest.TestCase):
         self.assertEqual(data['ritual_context']['mood'], 'hard')
         plan = FitnessService.generate_plan(self.user.id, 'Condicionamento geral', force=True)
         self.assertEqual(plan['days'][0]['duration_minutes'], 25)
+
+    def test_dashboard_exposes_metric_provenance_and_plan_basis_without_model_reasoning(self):
+        db.session.add(FitnessActivity(
+            user_id=self.user.id, activity_date=date.today(), source='garmin',
+            external_id='garmin-sleep-hash', activity_type='wellness', sleep_hours=7.5,
+            recovery_score=74, device_name='Relógio sintético',
+        ))
+        db.session.commit()
+        dashboard = self.client.get('/api/fitness/dashboard').json
+        self.assertEqual(dashboard['metrics']['provenance']['source'], 'garmin')
+        self.assertEqual(dashboard['metrics']['provenance']['date'], date.today().isoformat())
+        plan = FitnessService.generate_plan(self.user.id, 'Condicionamento geral', force=True)
+        self.assertIn('Indicador de recuperação 74%', ' '.join(plan['adaptation']['basis']))
+        self.assertNotIn('chain_of_thought', plan['adaptation'])
+        self.assertIn('Revise o plano', plan['adaptation']['disclaimer'])
+
+    def test_post_session_feedback_is_private_idempotent_and_only_guides_future_generation(self):
+        owner_id = self.user.id
+        FitnessService.generate_plan(self.user.id, 'Condicionamento geral', force=True)
+        plan = FitnessService.current_plan(self.user.id)
+        sessions = [day for day in plan['days'] if day['session_role'] != 'rest' and day['date'] <= date.today().isoformat()]
+        self.assertGreaterEqual(len(sessions), 2)
+        first, second = sessions[:2]
+        for day in (first, second):
+            response = self.client.post('/api/fitness/plan/feedback', json={
+                'plan_id': plan['plan_id'], 'session_date': day['date'], 'response': 'completed_hard',
+            })
+            self.assertEqual(response.status_code, 200)
+        update = self.client.post('/api/fitness/plan/feedback', json={
+            'plan_id': plan['plan_id'], 'session_date': first['date'], 'response': 'completed_hard',
+        })
+        self.assertEqual(update.status_code, 200)
+        self.assertEqual(FitnessPlanFeedback.query.filter_by(user_id=self.user.id, plan_id=plan['plan_id']).count(), 2)
+        self.assertEqual(FitnessService.feedback_summary(self.user.id)['hard_sessions'], 2)
+
+        second_user = User(username='feedback-other', email='feedback-other@example.test')
+        second_user.set_password('test-only')
+        db.session.add(second_user)
+        db.session.commit()
+        second_user_id = second_user.id
+        other_client = app.test_client()
+        with other_client.session_transaction() as sess:
+            sess['_user_id'] = str(second_user_id)
+            sess['_fresh'] = True
+        # Do not reuse a cached Flask-Login identity from the setup app context.
+        db.session.remove()
+        self.ctx.pop()
+        denied = other_client.post('/api/fitness/plan/feedback', json={
+            'plan_id': plan['plan_id'], 'session_date': first['date'], 'response': 'completed_hard',
+        })
+        self.assertEqual(denied.status_code, 404)
+        self.ctx = app.app_context()
+        self.ctx.push()
+        self.assertEqual(FitnessService.feedback_summary(second_user_id)['reported_sessions'], 0)
+
+        # Saved feedback does not alter a plan retroactively; it affects a newly generated version only.
+        current = FitnessService.current_plan(owner_id)
+        self.assertNotIn('feedback', current['adaptation'])
+        second_version = FitnessService.generate_plan(owner_id, 'Condicionamento geral', force=True)
+        self.assertTrue(any('nova versão mais conservadora' in item for item in second_version['adaptation']['basis']))
+        second_plan_id = FitnessService.current_plan(owner_id)['plan_id']
+        duplicate_date = self.client.post('/api/fitness/plan/feedback', json={
+            'plan_id': second_plan_id, 'session_date': first['date'], 'response': 'completed_hard',
+        })
+        self.assertEqual(duplicate_date.status_code, 200)
+        self.assertEqual(FitnessService.feedback_summary(owner_id)['hard_sessions'], 2)
+        next_plan = FitnessService.generate_plan(owner_id, 'Condicionamento geral', force=True)
+        self.assertIn('nova versão mais conservadora', ' '.join(next_plan['adaptation']['basis']))
+
+    def test_plan_feedback_retention_matches_the_adaptation_window(self):
+        FitnessService.generate_plan(self.user.id, 'Condicionamento geral', force=True)
+        plan_id = FitnessService.current_plan(self.user.id)['plan_id']
+        db.session.add_all([
+            FitnessPlanFeedback(user_id=self.user.id, plan_id=plan_id,
+                                session_date=date.today() - timedelta(days=29), response='completed_hard'),
+            FitnessPlanFeedback(user_id=self.user.id, plan_id=plan_id,
+                                session_date=date.today() - timedelta(days=28), response='completed_as_planned'),
+        ])
+        db.session.commit()
+        self.assertEqual(FitnessService.purge_expired_feedback(), 1)
+        self.assertEqual(FitnessPlanFeedback.query.filter_by(user_id=self.user.id).count(), 1)
+
+    def test_feedback_rejects_future_dates_rest_days_and_invalid_responses(self):
+        FitnessService.generate_plan(self.user.id, 'Condicionamento geral', force=True)
+        plan = FitnessService.current_plan(self.user.id)
+        future = date.today() + timedelta(days=1)
+        response = self.client.post('/api/fitness/plan/feedback', json={
+            'plan_id': plan['plan_id'], 'session_date': future.isoformat(), 'response': 'completed_hard',
+        })
+        self.assertEqual(response.status_code, 400)
+        rest = next(day for day in plan['days'] if day['session_role'] == 'rest')
+        if rest['date'] <= date.today().isoformat():
+            response = self.client.post('/api/fitness/plan/feedback', json={
+                'plan_id': plan['plan_id'], 'session_date': rest['date'], 'response': 'skipped',
+            })
+            self.assertEqual(response.status_code, 400)
+        invalid = self.client.post('/api/fitness/plan/feedback', json={
+            'plan_id': plan['plan_id'], 'session_date': date.today().isoformat(), 'response': 'medical-diagnosis',
+        })
+        self.assertEqual(invalid.status_code, 400)
+        oversized_id = self.client.post('/api/fitness/plan/feedback', json={
+            'plan_id': 10**100, 'session_date': date.today().isoformat(), 'response': 'completed_hard',
+        })
+        self.assertEqual(oversized_id.status_code, 400)
 
     def test_strava_is_display_only_excluded_from_metrics_and_training_context(self):
         row = FitnessActivity(

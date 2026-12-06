@@ -25,8 +25,11 @@ def init_scheduler(app):
 
     # 3. Safety cleanup for legacy Strava imports; live API sync is not persisted.
     scheduler.add_job(id='strava_cache_cleanup', func=purge_expired_strava_data, trigger='cron', hour=3, minute=15, replace_existing=True)
+
+    # 4. Retain categorical plan feedback only for the adaptation window.
+    scheduler.add_job(id='fitness_feedback_cleanup', func=purge_expired_fitness_feedback, trigger='cron', hour=3, minute=30, replace_existing=True)
     
-    print("Scheduler Inicializado: Briefing, Streak Saver e limpeza de dados Strava legados agendados.")
+    print("Scheduler Inicializado: Briefing, Streak Saver e limpezas Strava/feedback Fitness agendadas.")
 
 
 def purge_expired_strava_data():
@@ -34,6 +37,12 @@ def purge_expired_strava_data():
     with scheduler.app.app_context():
         from fitness_service import FitnessService
         FitnessService.purge_expired_strava_data()
+
+def purge_expired_fitness_feedback():
+    """Delete plan feedback older than its 28-day adaptation window."""
+    with scheduler.app.app_context():
+        from fitness_service import FitnessService
+        FitnessService.purge_expired_feedback()
 
 def send_morning_briefing():
     """Envia email com os rituais do dia para todos os usuários ativos"""
