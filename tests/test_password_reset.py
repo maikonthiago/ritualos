@@ -95,6 +95,58 @@ class PasswordResetTests(unittest.TestCase):
         self.assertEqual(wrong_type_response.status_code, 302)
         self.assertIn('/login', wrong_type_response.headers['Location'])
 
+    def test_forms_include_csrf_and_reject_posts_without_it(self):
+        previous_csrf_setting = app.config['WTF_CSRF_ENABLED']
+        app.config['WTF_CSRF_ENABLED'] = True
+        client = app.test_client()
+        try:
+            forgot_page = client.get('/forgot-password')
+            forgot_token = re.search(
+                r'name="csrf_token" value="([^"]+)"', forgot_page.get_data(as_text=True),
+            )
+            self.assertIsNotNone(forgot_token)
+            self.assertEqual(client.post('/forgot-password', data={
+                'email': 'missing-account@example.invalid',
+            }).status_code, 400)
+            with patch('app.send_email') as send_email:
+                accepted = client.post('/forgot-password', data={
+                    'email': 'missing-account@example.invalid',
+                    'csrf_token': forgot_token.group(1),
+                })
+            self.assertEqual(accepted.status_code, 302)
+            send_email.assert_not_called()
+
+            token = create_access_token(
+                identity=str(self.user_id), additional_claims={'type': 'reset'},
+            )
+            reset_path = '/reset-password/' + token
+            reset_page = client.get(reset_path)
+            reset_token = re.search(
+                r'name="csrf_token" value="([^"]+)"', reset_page.get_data(as_text=True),
+            )
+            self.assertIsNotNone(reset_token)
+            password_data = {'password': 'new-password', 'confirm_password': 'different-password'}
+            self.assertEqual(client.post(reset_path, data=password_data).status_code, 400)
+            password_data['csrf_token'] = reset_token.group(1)
+            accepted_reset = client.post(reset_path, data=password_data)
+            self.assertEqual(accepted_reset.status_code, 200)
+            self.assertIn('As senhas não coincidem.', accepted_reset.get_data(as_text=True))
+            db.session.expire_all()
+            self.assertTrue(db.session.get(User, self.user_id).check_password('old-password'))
+        finally:
+            app.config['WTF_CSRF_ENABLED'] = previous_csrf_setting
+
+    def test_login_accepts_email_for_an_isolated_test_user(self):
+        response = self.client.post('/login', data={
+            'username': self.user.email,
+            'password': 'old-password',
+        })
+        self.assertEqual(response.status_code, 302)
+        with self.client.session_transaction() as session:
+            self.assertEqual(session['_user_id'], str(self.user_id))
+        db.session.expire_all()
+        self.assertTrue(db.session.get(User, self.user_id).check_password('old-password'))
+
 
 if __name__ == '__main__':
     unittest.main()
